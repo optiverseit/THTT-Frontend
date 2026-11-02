@@ -6,6 +6,8 @@ import {
 } from "lucide-react";
 import BannerSection from "../components/reusable/BannerSection";
 import PreFooter from "../components/reusable/PreFooter";
+import { SEO } from "../components/reusable";
+import { pagesSEO } from "../config/seoConfig";
 import { services as mockServices } from "../assets/data/mockData";
 import type { Service } from "../assets/data/types";
 
@@ -100,11 +102,12 @@ const CTASection = () => (
 export default function ServicesPage() {
   const handleFloatingWhatsApp = () => {
     const msg = encodeURIComponent("Hello Trip Himalaya! I would like to inquire about your travel services.");
-    window.open(`https://wa.me/9779800000003?text=${msg}`, "_blank", "noopener,noreferrer");
+    window.open(`https://wa.me/9779851420882?text=${msg}`, "_blank", "noopener,noreferrer");
   };
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50/50 font-sans">
+      <SEO {...pagesSEO.services} />
       {/* BannerSection matching Image 4 structure */}
       <BannerSection
         heading="COMPREHENSIVE SOLUTIONS"

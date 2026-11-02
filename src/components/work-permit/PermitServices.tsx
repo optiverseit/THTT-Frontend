@@ -240,12 +240,14 @@ const PermitServices = ({
                       </h3>
 
                       {/* DESCRIPTION */}
-                      <div
-                        className="text-[11px] text-gray-500 font-medium line-clamp-2 min-h-[2rem] mb-2 overflow-hidden"
-                        dangerouslySetInnerHTML={{
-                          __html: formatDescription(country.short_description),
-                        }}
-                      />
+                      {country.short_description ? (
+                        <div
+                          className="text-sm text-gray-600 font-normal my-2 text-left w-full leading-relaxed space-y-1.5"
+                          dangerouslySetInnerHTML={{
+                            __html: formatDescription(country.short_description),
+                          }}
+                        />
+                      ) : null}
                     </div>
 
                     {/* Bottom Area */}

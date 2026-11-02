@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { useParams, useNavigate, Link } from "react-router-dom";
 import VisaCountryDetailView, { VisaDetailPlan, CostOption } from "../Service/VisaCountryDetailView";
+import { splitInclusions } from "../Service/VisaServicesDetailContent";
 import type { VisaDocumentRequirement } from "../Service/VisaApplicationModal";
 import { Compass } from "lucide-react";
 import { getVisaCategories, getVisaPublicDocumentRequirements, getVisaPublicInformation, getVisaPublicPricingTiers } from "../../api/BackendApi";
@@ -77,7 +78,7 @@ const mapBasicPlan = (category: VisaCategory): VisaDetailPlan => {
     processingTime: category.processing_time || "",
     baseNPRPrice: 0,
     entryType: "",
-    inclusions: category.short_description ? [category.short_description] : [],
+    inclusions: category.short_description ? splitInclusions(category.short_description) : [],
     aboutText: category.description || category.short_description || "",
     requirementDocuments: [],
     documentRequirements: [],
@@ -87,8 +88,8 @@ const mapBasicPlan = (category: VisaCategory): VisaDetailPlan => {
     countryId: category.country_id,
     visaCategoryId: category.id,
 
-    image: category.visa_image || null,
-    visa_image: category.visa_image || null,
+    image: extractApiImage(category),
+    visa_image: extractApiImage(category),
     shortDescription: category.short_description || null,
 
     created_at: category.created_at,
@@ -104,14 +105,15 @@ const mapFullPlan = (category: VisaCategory, pricing: any[], documents: any[], i
   const isPolicyItem = (item: any) => {
     const type = String(item?.type || "").toUpperCase();
     if (["POLICY", "POLICIES"].includes(type)) return true;
-    if (["TERMS", "TERM", "TERMS_AND_CONDITIONS", "CONDITION", "CONDITIONS"].includes(type)) return false;
+    if (["TERMS", "TERM", "TERMS_AND_CONDITIONS", "TERMS_CONDITION", "TERMS_CONDITIONS", "CONDITION", "CONDITIONS"].includes(type)) return false;
+    if (type === "INCLUDED") return false;
     const text = String(item?.title || item?.content || "").toLowerCase();
-    return text.includes("policy") || text.includes("cancellation") || text.includes("refund");
+    return text.includes("policy") || text.includes("cancellation");
   };
 
   const isTermsItem = (item: any) => {
     const type = String(item?.type || "").toUpperCase();
-    if (["TERMS", "TERM", "TERMS_AND_CONDITIONS", "CONDITION", "CONDITIONS"].includes(type)) return true;
+    if (["TERMS", "TERM", "TERMS_AND_CONDITIONS", "TERMS_CONDITION", "TERMS_CONDITIONS", "CONDITION", "CONDITIONS"].includes(type)) return true;
     if (["POLICY", "POLICIES"].includes(type)) return false;
     if (type === "INCLUDED") return false;
     const text = String(item?.title || item?.content || "").toLowerCase();
@@ -139,10 +141,10 @@ const mapFullPlan = (category: VisaCategory, pricing: any[], documents: any[], i
   const costOptions: CostOption[] = [...pricing]
     .sort((a, b) => Number(a?.display_order || 0) - Number(b?.display_order || 0))
     .map((item, index) => ({
-      name: String(item?.name ?? item?.tier_name ?? item?.service ?? item?.entry_type ?? `Option ${index + 1}`),
+      name: String(item?.title ?? item?.name ?? item?.tier_name ?? item?.service ?? item?.entry_type ?? `Option ${index + 1}`),
       days: String(item?.validity ?? item?.validity_period ?? item?.duration ?? item?.stay_duration ?? item?.days ?? ""),
       nprPrice: Number(item?.price_npr ?? item?.amount_npr ?? item?.price ?? 0),
-      entryType: String(item?.entry_type ?? item?.type ?? item?.service ?? item?.name ?? "Visa"),
+      entryType: String(item?.entry_type ?? item?.title ?? item?.type ?? item?.service ?? item?.name ?? "Visa"),
       description: item?.description ?? undefined,
       visaPricingTierId: item?.id,
       countryId: category.country_id,
@@ -160,7 +162,7 @@ const mapFullPlan = (category: VisaCategory, pricing: any[], documents: any[], i
     processingTime: category.processing_time || "",
     baseNPRPrice: firstOption?.nprPrice || 0,
     entryType: firstOption?.entryType || "",
-    inclusions: inclusions.length > 0 ? inclusions : category.short_description ? [category.short_description] : [],
+    inclusions: inclusions.length > 0 ? inclusions : category.short_description ? splitInclusions(category.short_description) : [],
     aboutText: category.description || category.short_description || "",
     requirementDocuments,
     documentRequirements,
@@ -170,8 +172,8 @@ const mapFullPlan = (category: VisaCategory, pricing: any[], documents: any[], i
     countryId: category.country_id,
     visaCategoryId: category.id,
 
-    image: category.visa_image || null,
-    visa_image: category.visa_image || null,
+    image: extractApiImage(category),
+    visa_image: extractApiImage(category),
     shortDescription: category.short_description || null,
 
     created_at: category.created_at,
@@ -203,10 +205,10 @@ const VisaPackageDetails: React.FC = () => {
               .filter((item) => item?.status !== "INACTIVE")
               .sort((a, b) => Number(a?.display_order || 0) - Number(b?.display_order || 0))
               .map((item, index) => ({
-                name: String(item?.title || `Option ${index + 1}`),
+                name: String(item?.title ?? item?.name ?? `Option ${index + 1}`),
                 days: String(item?.validity || ""),
                 nprPrice: Number(item?.price_npr || 0),
-                entryType: String(item?.title || ""),
+                entryType: String(item?.title ?? item?.entry_type ?? item?.name ?? ""),
                 description: item?.description || undefined,
                 visaPricingTierId: item?.id,
                 countryId: category.country_id,
@@ -304,14 +306,15 @@ const VisaPackageDetails: React.FC = () => {
           const isPolicyItem = (item: any) => {
             const type = String(item?.type || "").toUpperCase();
             if (["POLICY", "POLICIES"].includes(type)) return true;
-            if (["TERMS", "TERM", "TERMS_AND_CONDITIONS", "CONDITION", "CONDITIONS"].includes(type)) return false;
+            if (["TERMS", "TERM", "TERMS_AND_CONDITIONS", "TERMS_CONDITION", "TERMS_CONDITIONS", "CONDITION", "CONDITIONS"].includes(type)) return false;
+            if (type === "INCLUDED") return false;
             const text = String(item?.title || item?.content || "").toLowerCase();
-            return text.includes("policy") || text.includes("cancellation") || text.includes("refund");
+            return text.includes("policy") || text.includes("cancellation");
           };
 
           const isTermsItem = (item: any) => {
             const type = String(item?.type || "").toUpperCase();
-            if (["TERMS", "TERM", "TERMS_AND_CONDITIONS", "CONDITION", "CONDITIONS"].includes(type)) return true;
+            if (["TERMS", "TERM", "TERMS_AND_CONDITIONS", "TERMS_CONDITION", "TERMS_CONDITIONS", "CONDITION", "CONDITIONS"].includes(type)) return true;
             if (["POLICY", "POLICIES"].includes(type)) return false;
             if (type === "INCLUDED") return false;
             const text = String(item?.title || item?.content || "").toLowerCase();

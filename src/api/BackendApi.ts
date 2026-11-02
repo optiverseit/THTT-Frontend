@@ -8,6 +8,7 @@ export const registerUser = (userData: any) => {
 export const verifyEmailOtp = (data: {
   email: string;
   otp: string;
+
 }) => {
   return axiosInstance.post("/auth/verify-email-otp", data);
 };
@@ -242,11 +243,8 @@ export const getPublicPackageGallery = (packageId: string | number) => {
 };
 
 // Helper: derive backend root URL (strips trailing /api from VITE_BASE_URL)
-// e.g.  https://thtt-backend.onrender.com/api  →  https://thtt-backend.onrender.com
-const getBackendRootUrl = () =>
-  (import.meta.env.VITE_BASE_URL as string || "")
-    .replace(/\/api\/?$/i, "")
-    .replace(/\/+$/, "");
+// e.g.  https://thtt-backend.triphimalaya.com.np/api  →  https://thtt-backend.triphimalaya.com.np
+import { getBackendRootUrl } from "../config/env";
 
 
 // ==========================================
@@ -357,6 +355,14 @@ export const getPermitFeeTiers = (
 export const getWorkPermitDocumentRequirements = (countryId: number) => {
   return axiosInstance.get(
     `/work-permit-document-requirements/${countryId}`
+  );
+};
+
+export const getWorkPermitCountryInformation = (
+  countryId: number | string
+) => {
+  return axiosInstance.get(
+    `/work-permit-country-information/${countryId}`
   );
 };
 

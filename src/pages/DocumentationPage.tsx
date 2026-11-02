@@ -4,6 +4,8 @@ import { ArrowRight, MessageCircle } from "lucide-react";
 import BannerSection from "../components/reusable/BannerSection";
 import PreFooter from "../components/reusable/PreFooter";
 import { getAllDocuments } from "../api/BackendApi";
+import { SEO } from "../components/reusable";
+import { pagesSEO } from "../config/seoConfig";
 
 interface DocumentationItem {
   id: number;
@@ -85,7 +87,7 @@ export default function DocumentationPage() {
 
   const handleFloatingWhatsApp = () => {
     const msg = encodeURIComponent("Hello Trip Himalaya! I would like to inquire about your documentation services.");
-    window.open(`https://wa.me/9779800000003?text=${msg}`, "_blank", "noopener,noreferrer");
+    window.open(`https://wa.me/9779851420882?text=${msg}`, "_blank", "noopener,noreferrer");
   };
 
   const handleCardClick = (item: DocumentationItem) => {
@@ -94,6 +96,7 @@ export default function DocumentationPage() {
 
   return (
     <div className="flex min-h-screen flex-col bg-gray-50/50 font-sans">
+      <SEO {...pagesSEO.documentation} />
       <BannerSection
         heading="COMPREHENSIVE SOLUTIONS"
         title="Our Documentation"

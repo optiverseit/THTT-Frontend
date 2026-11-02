@@ -1,11 +1,16 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { Eye, X, ChevronLeft, ChevronRight, Check, Star, MapPin, Clock, Share2, Printer, Mail, Phone, Globe } from "lucide-react";
 import type { Package } from "../../../assets/data/types";
-import { useGlobalCurrency } from "../../../context/CurrencyContext";
+import { useGlobalCurrency, displayPrice } from "../../../context/CurrencyContext";
 import ShareModal from "../../reusable/ShareModal";
+import SharePopover from "../../reusable/SharePopover";
 import Logo from "../../../assets/images/Logo.png";
 import { formatDescription } from "../../../utils/formatDescription";
+import {
+  getPublicPackageGallery,
+  getPackagePublicGallery,
+} from "../../../api/BackendApi";
 interface PackageProp {
   pkg: any;
 }
@@ -33,35 +38,103 @@ const PackageImageGrid: React.FC<PackageProp> = ({ pkg }) => {
     }, 2000);
   };
   const basePackagePriceNPR = Number(pkg.price || 0);
-  const startsFromDisplayPrice = `NPR ${basePackagePriceNPR.toLocaleString(
-    "en-IN",
-    {
-      maximumFractionDigits: 0,
-    }
-  )}`;
+  const startsFromDisplayPrice = displayPrice(
+    basePackagePriceNPR,
+    selectedCurrency,
+    nprPerOneDollar,
+    nprPerOneINR
+  );
   const navigate = useNavigate();
   const location = useLocation();
-  const mainImage = pkg.image || "https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&q=80&w=1600";
-  const rawGallery = Array.isArray(pkg.gallery)
-    ? pkg.gallery.map((g: any) => typeof g === "string" ? g : (g?.image_url || g?.image || g?.url || "")).filter(Boolean)
+
+  // Primary package image from API
+  const mainImage = pkg.image || pkg.image_url || pkg.thumbnail || "";
+
+  // Raw gallery images strictly from API
+  const rawGallery: string[] = Array.isArray(pkg.gallery)
+    ? pkg.gallery
+        .map((g: any) =>
+          typeof g === "string"
+            ? g.trim()
+            : (g?.image_url || g?.image || g?.url || g?.image_path || "").trim()
+        )
+        .filter(Boolean)
     : [];
-  const defaultFallbacks = [
-    "https://images.unsplash.com/photo-1544735716-392fe2489ffa?auto=format&fit=crop&q=80&w=800",
-    "https://images.unsplash.com/photo-1506744038136-46273834b3fb?auto=format&fit=crop&q=80&w=800",
-    "https://images.unsplash.com/photo-1470770841072-f978cf4d019e?auto=format&fit=crop&q=80&w=800",
-    "https://images.unsplash.com/photo-1501785888041-af3ef285b470?auto=format&fit=crop&q=80&w=800",
-  ];
-  const galleryImages = [mainImage, ...rawGallery, ...defaultFallbacks.filter((img) => img !== mainImage && !rawGallery.includes(img))];
+
+  const [directGallery, setDirectGallery] = useState<string[]>([]);
+
+  // Direct fetch fallback if gallery hasn't populated yet from parent
+  useEffect(() => {
+    if (rawGallery.length === 0 && pkg?.id) {
+      const fetchGallery = async () => {
+        try {
+          const res = await getPublicPackageGallery(pkg.id);
+          const d = res.data?.data;
+          const items = Array.isArray(d?.data)
+            ? d.data
+            : Array.isArray(d)
+            ? d
+            : Array.isArray(res.data)
+            ? res.data
+            : [];
+          const urls = items
+            .map((g: any) =>
+              typeof g === "string"
+                ? g.trim()
+                : (g?.image_url || g?.image || g?.url || g?.image_path || "").trim()
+            )
+            .filter(Boolean);
+          if (urls.length > 0) {
+            setDirectGallery(urls);
+            return;
+          }
+        } catch (_) {}
+
+        try {
+          const resFallback = await getPackagePublicGallery(pkg.id);
+          const d = resFallback.data?.data;
+          const items = Array.isArray(d?.data)
+            ? d.data
+            : Array.isArray(d)
+            ? d
+            : Array.isArray(resFallback.data)
+            ? resFallback.data
+            : [];
+          const urls = items
+            .map((g: any) =>
+              typeof g === "string"
+                ? g.trim()
+                : (g?.image_url || g?.image || g?.url || g?.image_path || "").trim()
+            )
+            .filter(Boolean);
+          if (urls.length > 0) {
+            setDirectGallery(urls);
+          }
+        } catch (_) {}
+      };
+
+      fetchGallery();
+    }
+  }, [rawGallery.length, pkg?.id]);
+
+  // Gallery strictly containing available API images — no mock fallbacks
+  const galleryImages: string[] = rawGallery.length > 0 ? rawGallery : directGallery;
+
+  // Hero header background image (main image or first gallery image)
+  const heroImage = mainImage || (galleryImages.length > 0 ? galleryImages[0] : "");
+
+  // Lightbox covers gallery images, or hero image if no gallery
+  const lightboxImages: string[] =
+    galleryImages.length > 0 ? galleryImages : (heroImage ? [heroImage] : []);
+
   const imageErrorFallback = (event: React.SyntheticEvent<HTMLImageElement>) => {
     const img = event.currentTarget;
-    const fallback = defaultFallbacks.find((url) => url !== img.src);
-    if (img.dataset.fallbackAttempted !== "true" && fallback) {
-      img.dataset.fallbackAttempted = "true";
-      img.src = fallback;
-    } else {
-      img.onerror = null;
-      img.src = "data:image/svg+xml," + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#9cc9d9"/><stop offset="1" stop-color="#ddebdc"/></linearGradient></defs><rect width="800" height="500" fill="url(#g)"/><path d="M0 400L210 180 350 330 510 120 800 420V500H0Z" fill="#648f87"/><path d="M0 470L280 280 450 420 620 250 800 430V500H0Z" fill="#426f73"/></svg>');
-    }
+    img.onerror = null;
+    img.src =
+      "data:image/svg+xml," +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="800" height="500" viewBox="0 0 800 500"><defs><linearGradient id="g" x2="0" y2="1"><stop stop-color="#2D1347"/><stop offset="1" stop-color="#4a154b"/></linearGradient></defs><rect width="800" height="500" fill="url(#g)"/><text x="50%" y="50%" dominant-baseline="middle" text-anchor="middle" fill="#ffffff" font-size="20" font-family="sans-serif">Image Unavailable</text></svg>'
+      );
   };
   const outletItems = [
     { name: "OVERVIEW", path: `/details/${pkg.id}` },
@@ -83,10 +156,10 @@ const PackageImageGrid: React.FC<PackageProp> = ({ pkg }) => {
     setLightboxOpen(true);
   };
   const nextImage = () =>
-    setCurrentImageIndex((prev) => (prev + 1) % galleryImages.length);
+    setCurrentImageIndex((prev) => (prev + 1) % (lightboxImages.length || 1));
   const prevImage = () =>
     setCurrentImageIndex(
-      (prev) => (prev - 1 + galleryImages.length) % galleryImages.length
+      (prev) => (prev - 1 + (lightboxImages.length || 1)) % (lightboxImages.length || 1)
     );
   const isTour = pkg.type === "tour";
   const isActivity = pkg.type === "activity" || pkg.type === "combo";
@@ -447,11 +520,12 @@ const faqsList = Array.isArray(pkg.allfaqs) ? pkg.allfaqs : [];
       </div>
       {/* HERO HEADER — visa-page style */}
       <div
-        className="print:hidden relative overflow-hidden shadow-lg min-h-[200px] sm:min-h-[280px] flex flex-col justify-end"
+        className="print:hidden relative shadow-lg min-h-[200px] sm:min-h-[280px] flex flex-col justify-end z-20"
         style={{
-          backgroundImage: `url('${mainImage}')`,
+          backgroundImage: heroImage ? `url('${heroImage}')` : undefined,
           backgroundSize: "cover",
           backgroundPosition: "center",
+          backgroundColor: "#1a0836",
         }}
       >
         <div className="absolute inset-0 bg-gradient-to-t from-[#0d0520]/92 via-[#1a0836]/65 to-transparent" />
@@ -481,7 +555,7 @@ const faqsList = Array.isArray(pkg.allfaqs) ? pkg.allfaqs : [];
                 </div>
                 <span className="text-white font-extrabold text-xs">{pkg.rating || 4.9}</span>
                 <span className="text-white/60 text-[10px] font-semibold">
-                  ({Array.isArray(pkg.testimonies) && pkg.testimonies.length > 0 ? pkg.testimonies.length : (Array.isArray(pkg.testimonials) && pkg.testimonials.length > 0 ? pkg.testimonials.length : 1)} reviews)
+                  ({Array.isArray(pkg.testimonies) && pkg.testimonies.length > 0 ? pkg.testimonies.length : (Array.isArray(pkg.testimonials) && pkg.testimonials.length > 0 ? pkg.testimonials.length : 0)} reviews)
                 </span>
               </div>
             </div>
@@ -509,162 +583,192 @@ const faqsList = Array.isArray(pkg.allfaqs) ? pkg.allfaqs : [];
           </div>
         </div>
         {/* Share button — top-right corner of hero */}
-        <div className="absolute top-8 right-4 sm:top-10 sm:right-8 md:top-16 md:right-11 lg:right-14 xl:right-16 z-20">
-          {isShareOpen && (
-            <div className="absolute top-0 right-11 bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-gray-200/80 p-2 flex items-center gap-1.5 min-w-max z-30">
-              {/* Facebook */}
-              <button
-                onClick={() => {
-                  window.open(`https://www.facebook.com/sharer/sharer.php?u=${encodeURIComponent(shareUrl)}`, "_blank", "noopener,noreferrer");
-                  setIsShareOpen(false);
-                }}
-                title="Facebook"
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 shadow-sm cursor-pointer"
-                style={{ background: "#1877F2" }}
-              >
-                <svg viewBox="0 0 24 24" fill="white" width="15" height="15"><path d="M18 2h-3a5 5 0 00-5 5v3H7v4h3v8h4v-8h3l1-4h-4V7a1 1 0 011-1h3z" /></svg>
-              </button>
-              {/* Instagram */}
-              <button
-                onClick={async () => {
-                  await navigator.clipboard.writeText(shareUrl).catch(() => { });
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                  window.open("https://www.instagram.com/triphimalayatt", "_blank", "noopener,noreferrer");
-                  setIsShareOpen(false);
-                }}
-                title="Instagram"
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 shadow-sm cursor-pointer"
-                style={{ background: "linear-gradient(45deg,#f09433,#e6683c,#dc2743,#cc2366,#bc1888)" }}
-              >
-                <svg viewBox="0 0 24 24" fill="white" width="14" height="14">
-                  <rect x="2" y="2" width="20" height="20" rx="5" ry="5" fill="none" stroke="white" strokeWidth="2" />
-                  <path d="M16 11.37A4 4 0 1112.63 8 4 4 0 0116 11.37z" fill="white" />
-                  <circle cx="17.5" cy="6.5" r="1.5" fill="white" />
-                </svg>
-              </button>
-              {/* TikTok */}
-              <button
-                onClick={async () => {
-                  await navigator.clipboard.writeText(shareUrl).catch(() => { });
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                  window.open("https://www.tiktok.com/@trip.himalaya", "_blank", "noopener,noreferrer");
-                  setIsShareOpen(false);
-                }}
-                title="TikTok"
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 shadow-sm cursor-pointer"
-                style={{ background: "#000000" }}
-              >
-                <svg viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" width="14" height="14">
-                  <path d="M9 12a4 4 0 1 0 4 4V4a5 5 0 0 0 5 5" />
-                </svg>
-              </button>
-              {/* LinkedIn */}
-              <button
-                onClick={() => {
-                  window.open(`https://www.linkedin.com/shareArticle?mini=true&url=${encodeURIComponent(shareUrl)}&title=${encodeURIComponent(pkg.title)}`, "_blank", "noopener,noreferrer");
-                  setIsShareOpen(false);
-                }}
-                title="LinkedIn"
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 shadow-sm cursor-pointer"
-                style={{ background: "#0A66C2" }}
-              >
-                <svg viewBox="0 0 24 24" fill="white" width="14" height="14">
-                  <path d="M16 8a6 6 0 016 6v7h-4v-7a2 2 0 00-2-2 2 2 0 00-2 2v7h-4v-7a6 6 0 016-6zM2 9h4v12H2z" />
-                  <circle cx="4" cy="4" r="2" fill="white" />
-                </svg>
-              </button>
-              {/* Twitter/X */}
-              <button
-                onClick={() => {
-                  window.open(`https://twitter.com/intent/tweet?url=${encodeURIComponent(shareUrl)}&text=${encodeURIComponent(pkg.title)}`, "_blank", "noopener,noreferrer");
-                  setIsShareOpen(false);
-                }}
-                title="Twitter / X"
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 shadow-sm cursor-pointer"
-                style={{ background: "#000000" }}
-              >
-                <svg viewBox="0 0 24 24" fill="white" width="13" height="13">
-                  <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-                </svg>
-              </button>
-              {/* Copy Link */}
-              <button
-                onClick={async () => {
-                  await navigator.clipboard.writeText(shareUrl).catch(() => { });
-                  setCopied(true);
-                  setTimeout(() => setCopied(false), 2000);
-                  setIsShareOpen(false);
-                }}
-                title={copied ? "Copied!" : "Copy Link"}
-                className={`w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110 shadow-sm flex-shrink-0 cursor-pointer ${copied ? "bg-emerald-500" : "bg-gray-700 hover:bg-gray-900"}`}
-              >
-                {copied ? <Check size={13} color="white" /> : (
-                  <svg viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="2" width="13" height="13">
-                    <path d="M10 13a5 5 0 007.54.54l3-3a5 5 0 00-7.07-7.07l-1.72 1.71" />
-                    <path d="M14 11a5 5 0 00-7.54-.54l-3 3a5 5 0 007.07 7.07l1.71-1.71" />
-                  </svg>
-                )}
-              </button>
-              <div className="absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rotate-45 border-r border-t border-gray-200/80" />
-            </div>
-          )}
-          <button
-            onClick={() => setIsShareOpen((prev) => !prev)}
-            className="w-9 h-9 rounded-full bg-white/20 hover:bg-white/35 backdrop-blur-sm border border-white/30 flex items-center justify-center text-white transition-all cursor-pointer shadow-lg"
-            title="Share"
-          >
-            <Share2 size={15} />
-          </button>
+        <div className="absolute top-8 right-4 sm:top-10 sm:right-8 md:top-16 md:right-11 lg:right-14 xl:right-16 z-30">
+          <div className="relative">
+            <button
+              onClick={() => setIsShareOpen((prev) => !prev)}
+              className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all cursor-pointer shadow-lg ${
+                isShareOpen
+                  ? "bg-white text-gray-900 shadow-xl"
+                  : "bg-white/20 hover:bg-white/35 backdrop-blur-sm border border-white/30 text-white"
+              }`}
+              title="Share"
+              aria-label="Share package"
+            >
+              <Share2 size={16} />
+            </button>
+
+            {isShareOpen && (
+              <SharePopover
+                onClose={() => setIsShareOpen(false)}
+                title={pkg.title}
+                subtitle={
+                  pkg.location
+                    ? `Explore ${pkg.location} with Trip Himalaya.`
+                    : "Explore the best travel packages with Trip Himalaya."
+                }
+                image={heroImage || (lightboxImages.length > 0 ? lightboxImages[0] : "")}
+                url={shareUrl}
+                onDownloadPdf={handlePrint}
+                align="right"
+              />
+            )}
+          </div>
         </div>
       </div>
-      {/* THUMBNAIL GRID — compact 4-col single row on mobile, wide layout on desktop */}
-      <div className="print:hidden w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2 sm:py-3">
-        {/* Mobile: 4-col single row with small thumbnails containing much less vertical space */}
-        <div className="grid grid-cols-4 sm:hidden gap-1.5">
-          {galleryImages.slice(1, 5).map((img: string, idx: number) => (
+      {/* THUMBNAIL GRID — dynamic layout based strictly on available API gallery images */}
+      {galleryImages.length > 0 && (
+        <div className="print:hidden w-full max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 py-2 sm:py-3">
+          {/* ── 1 IMAGE AVAILABLE: Single Full-Width Card ── */}
+          {galleryImages.length === 1 && (
             <div
-              key={idx}
-              onClick={() => openLightbox(idx + 1)}
-              className="relative aspect-4/3 rounded-xl overflow-hidden cursor-pointer group bg-gray-100 shadow-xs border border-gray-100"
+              onClick={() => openLightbox(0)}
+              className="w-full h-44 sm:h-56 md:h-64 rounded-2xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100"
             >
               <img
-                src={img}
-                alt={`${pkg.title} ${idx + 2}`}
-                className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                onError={imageErrorFallback}
+                src={galleryImages[0]}
+                alt={`${pkg.title} 1`}
+                className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
               />
               <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
-              {idx === 3 && galleryImages.length > 5 && (
-                <div className="absolute inset-0 bg-black/55 backdrop-blur-[0.5px] flex items-center justify-center text-white text-[11px] font-black tracking-tight">
-                  +{galleryImages.length - 4}
-                </div>
-              )}
             </div>
-          ))}
+          )}
+
+          {/* ── 2 IMAGES AVAILABLE: 2-Column Equal Grid ── */}
+          {galleryImages.length === 2 && (
+            <div className="grid grid-cols-2 gap-2 sm:gap-3 w-full">
+              {galleryImages.slice(0, 2).map((img, idx) => (
+                <div
+                  key={idx}
+                  onClick={() => openLightbox(idx)}
+                  className="h-36 sm:h-44 md:h-52 rounded-2xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100"
+                >
+                  <img
+                    onError={imageErrorFallback}
+                    src={img}
+                    alt={`${pkg.title} ${idx + 1}`}
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ── 3 IMAGES AVAILABLE: 3-Column Equal Grid ── */}
+          {galleryImages.length === 3 && (
+            <div className="grid grid-cols-3 gap-2 sm:gap-3 w-full">
+              {galleryImages.slice(0, 3).map((img, idx) => (
+                <div
+                  key={idx}
+                  onClick={() => openLightbox(idx)}
+                  className="h-32 sm:h-40 md:h-48 rounded-2xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100"
+                >
+                  <img
+                    onError={imageErrorFallback}
+                    src={img}
+                    alt={`${pkg.title} ${idx + 1}`}
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
+                </div>
+              ))}
+            </div>
+          )}
+
+          {/* ── 4 OR MORE IMAGES AVAILABLE: 4-Item Mosaic Grid ── */}
+          {galleryImages.length >= 4 && (
+            <>
+              {/* Mobile: 4-col single row */}
+              <div className="grid grid-cols-4 sm:hidden gap-1.5">
+                {galleryImages.slice(0, 4).map((img: string, idx: number) => (
+                  <div
+                    key={idx}
+                    onClick={() => openLightbox(idx)}
+                    className="relative aspect-4/3 rounded-xl overflow-hidden cursor-pointer group bg-gray-100 shadow-xs border border-gray-100"
+                  >
+                    <img
+                      onError={imageErrorFallback}
+                      src={img}
+                      alt={`${pkg.title} ${idx + 1}`}
+                      className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
+                    {idx === 3 && galleryImages.length > 4 && (
+                      <div className="absolute inset-0 bg-black/55 backdrop-blur-[0.5px] flex items-center justify-center text-white text-[11px] font-black tracking-tight">
+                        +{galleryImages.length - 4}
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+
+              {/* Tablet/Desktop: 12-col mosaic layout */}
+              <div className="hidden sm:grid grid-cols-12 gap-3 w-full">
+                <div
+                  onClick={() => openLightbox(0)}
+                  className="col-span-3 h-36 md:h-40 rounded-2xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100"
+                >
+                  <img
+                    onError={imageErrorFallback}
+                    src={galleryImages[0]}
+                    alt={`${pkg.title} 1`}
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
+                </div>
+
+                <div
+                  onClick={() => openLightbox(1)}
+                  className="col-span-6 h-36 md:h-40 rounded-2xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100"
+                >
+                  <img
+                    onError={imageErrorFallback}
+                    src={galleryImages[1]}
+                    alt={`${pkg.title} 2`}
+                    className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                  />
+                  <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
+                </div>
+
+                <div className="col-span-3 flex flex-col gap-2 h-36 md:h-40">
+                  <div
+                    onClick={() => openLightbox(2)}
+                    className="flex-1 rounded-xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100"
+                  >
+                    <img
+                      onError={imageErrorFallback}
+                      src={galleryImages[2]}
+                      alt={`${pkg.title} 3`}
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
+                  </div>
+
+                  <div
+                    onClick={() => openLightbox(3)}
+                    className="flex-1 rounded-xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100"
+                  >
+                    <img
+                      onError={imageErrorFallback}
+                      src={galleryImages[3]}
+                      alt={`${pkg.title} 4`}
+                      className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+                    />
+                    <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
+                    {galleryImages.length > 4 && (
+                      <div className="absolute inset-0 bg-black/55 backdrop-blur-[0.5px] flex items-center justify-center text-white text-xs font-black tracking-tight">
+                        +{galleryImages.length - 4}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </>
+          )}
         </div>
-        {/* Tablet/Desktop: original wide layout */}
-        <div className="hidden sm:grid grid-cols-12 gap-3 w-full">
-          {galleryImages[1] && <div onClick={() => openLightbox(1)} className="col-span-3 h-36 md:h-40 rounded-2xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100">
-            <img onError={imageErrorFallback} src={galleryImages[1]} alt={`${pkg.title} 2`} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
-            <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
-          </div>}
-          {galleryImages[2] && <div onClick={() => openLightbox(2)} className="col-span-6 h-36 md:h-40 rounded-2xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100">
-            <img onError={imageErrorFallback} src={galleryImages[2]} alt={`${pkg.title} 3`} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
-            <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
-          </div>}
-          {(galleryImages[3] || galleryImages[4]) && <div className="col-span-3 flex flex-col gap-2 h-36 md:h-40">
-            {galleryImages[3] && <div onClick={() => openLightbox(3)} className="flex-1 rounded-xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100">
-              <img onError={imageErrorFallback} src={galleryImages[3]} alt={`${pkg.title} 4`} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
-              <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
-            </div>}
-            {galleryImages[4] && <div onClick={() => openLightbox(4)} className="flex-1 rounded-xl overflow-hidden cursor-pointer group bg-gray-100 relative shadow-sm border border-gray-100">
-              <img onError={imageErrorFallback} src={galleryImages[4]} alt={`${pkg.title} 5`} className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105" />
-              <div className="absolute inset-0 bg-black/10 group-hover:bg-transparent transition-colors" />
-            </div>}
-          </div>}
-        </div>
-      </div>
+      )}
       {/* SUB-NAVIGATION & PRICING BAR */}
       <div className="print:hidden w-full bg-white border-y border-gray-100 shadow-sm relative z-10 mt-3 sm:mt-6">
         <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
@@ -716,8 +820,8 @@ const faqsList = Array.isArray(pkg.allfaqs) ? pkg.allfaqs : [];
             <ChevronLeft size={24} />
           </button>
           <div className="max-w-5xl max-h-[85vh] flex flex-col items-center">
-            <img onError={imageErrorFallback} src={galleryImages[currentImageIndex]} alt="Gallery Preview" className="max-h-[75vh] max-w-full object-contain rounded-2xl shadow-2xl" />
-            <span className="text-white/80 text-xs font-bold mt-4">Photo {currentImageIndex + 1} of {galleryImages.length}</span>
+            <img onError={imageErrorFallback} src={lightboxImages[currentImageIndex] || heroImage} alt="Gallery Preview" className="max-h-[75vh] max-w-full object-contain rounded-2xl shadow-2xl" />
+            <span className="text-white/80 text-xs font-bold mt-4">Photo {currentImageIndex + 1} of {lightboxImages.length}</span>
           </div>
           <button onClick={nextImage} className="absolute right-4 sm:right-8 text-white p-3 rounded-full bg-white/10 hover:bg-white/20 backdrop-blur-md cursor-pointer">
             <ChevronRight size={24} />
@@ -731,7 +835,7 @@ const faqsList = Array.isArray(pkg.allfaqs) ? pkg.allfaqs : [];
         data={{
           title: `${pkg.title} | Trip Himalaya Tours & Travel`,
           text: `Explore ${pkg.title} (${pkg.location || "Nepal"}) - book your adventure with Trip Himalaya!`,
-          image: pkg.image || galleryImages[0],
+          image: heroImage || lightboxImages[0] || Logo,
           url: shareUrl,
         }}
       />

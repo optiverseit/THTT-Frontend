@@ -3,6 +3,7 @@ import React, { useState, useRef, useEffect } from "react";
 import { ReactCountryFlag } from "react-country-flag";
 import { Clock, Shield, TrendingUp, Users, Share2, Printer, MessageCircle, Check, Link2 } from "lucide-react";
 import { shareToPlatform, triggerNativeShare, openSharePopup, copyToClipboard } from "../../../utils/shareUtils";
+import SharePopover from "../../reusable/SharePopover";
 interface CountryProps {
   id: number;
   country_code: string;
@@ -24,15 +25,43 @@ export interface WorkPermitHighlight {
   status_tracking: string | null;
   image: string | null;
 }
-interface PermitBannerProps {
+export interface PermitBannerProps {
   id: string;
   country: CountryProps;
   highlights?: WorkPermitHighlight | null;
+  permitType?: string;
 }
-const PermitBanner: React.FC<PermitBannerProps> = ({ country, highlights }) => {
+
+export const getPermitTypeLabel = (type?: string): string => {
+  if (!type) return "Work Permit";
+  const normalized = type.toUpperCase().trim();
+  switch (normalized) {
+    case "NEW_LABOUR_PERMIT":
+    case "NEW":
+      return "New Work Permit";
+    case "RENEWAL_PERMIT":
+    case "RENEW":
+      return "Renewal Permit";
+    case "INDIVIDUAL_PERMIT":
+    case "INDIVIDUAL":
+      return "Individual Permit";
+    case "LEGALIZATION_ATTESTATION":
+    case "LEGALIZATION":
+      return "Legalization / Attestation";
+    default:
+      return normalized
+        .replace(/_/g, " ")
+        .toLowerCase()
+        .replace(/\b\w/g, (c) => c.toUpperCase());
+  }
+};
+
+const PermitBanner: React.FC<PermitBannerProps> = ({ country, highlights, permitType }) => {
   const [isShareOpen, setIsShareOpen] = useState(false);
   const [isCopied, setIsCopied] = useState(false);
   const shareRef = useRef<HTMLDivElement>(null);
+
+  const permitLabel = getPermitTypeLabel(permitType);
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (shareRef.current && !shareRef.current.contains(e.target as Node)) setIsShareOpen(false);
@@ -41,8 +70,8 @@ const PermitBanner: React.FC<PermitBannerProps> = ({ country, highlights }) => {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, [isShareOpen]);
   const currentUrl = typeof window !== "undefined" ? window.location.href : "";
-  const shareTitle = `${country.country_name} Work Permit | Trip Himalaya Tours & Travel`;
-  const shareText = `Check out work permit process, requirements and fees for ${country.country_name} on Trip Himalaya Tours & Travel!`;
+  const shareTitle = `${country.country_name} – ${permitLabel} | Trip Himalaya Tours & Travel`;
+  const shareText = `Check out ${permitLabel.toLowerCase()} process, requirements and fees for ${country.country_name} on Trip Himalaya Tours & Travel!`;
   const shareData = { title: shareTitle, text: shareText, url: currentUrl };
   const handleCopyLink = async () => {
     const success = await copyToClipboard(currentUrl);
@@ -53,13 +82,13 @@ const PermitBanner: React.FC<PermitBannerProps> = ({ country, highlights }) => {
   };
   const handlePrint = () => {
     const originalTitle = document.title;
-    document.title = `${country.country_name} - Work Permit - Trip Himalaya`;
+    document.title = `${country.country_name} - ${permitLabel} - Trip Himalaya`;
     window.print();
     window.addEventListener("afterprint", () => { document.title = originalTitle; }, { once: true });
     setTimeout(() => { document.title = originalTitle; }, 2000);
   };
   const handleWhatsApp = () => {
-    const msg = encodeURIComponent(`Hello Trip Himalaya (Work Permit Team)! I am interested in the work permit process for ${country.country_name}. Please guide me through the requirements and next steps.`);
+    const msg = encodeURIComponent(`Hello Trip Himalaya (Work Permit Team)! I am interested in the ${permitLabel.toLowerCase()} process for ${country.country_name}. Please guide me through the requirements and next steps.`);
     window.open(`https://api.whatsapp.com/send?phone=9779851420882&text=${msg}`, "_blank", "noopener,noreferrer");
   };
   const shareButtons = [
@@ -116,14 +145,16 @@ const PermitBanner: React.FC<PermitBannerProps> = ({ country, highlights }) => {
     },
   ];
   return (
-    <div className="print:hidden relative rounded-3xl overflow-hidden shadow-lg min-h-[220px] sm:min-h-[260px] flex flex-col justify-end w-full">
-      <img
-        src={highlights?.image || "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=1600"}
-        alt=""
-        className="absolute inset-0 w-full h-full object-cover"
-      />
-      <div className="absolute inset-0 bg-gradient-to-t from-[#0d0520]/90 via-[#1a0836]/60 to-transparent" />
-      <div className="absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#2D1347]/40" />
+    <div className="print:hidden relative rounded-3xl shadow-lg min-h-[220px] sm:min-h-[260px] flex flex-col justify-end w-full z-20">
+      <div className="absolute inset-0 rounded-3xl overflow-hidden pointer-events-none">
+        <img
+          src={highlights?.image || "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=1600"}
+          alt=""
+          className="w-full h-full object-cover"
+        />
+        <div className="absolute inset-0 bg-gradient-to-t from-[#0d0520]/90 via-[#1a0836]/60 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-r from-transparent via-transparent to-[#2D1347]/40" />
+      </div>
       <div className="relative z-10 pt-10 px-4 pb-4 sm:pt-14 sm:px-6 sm:pb-6 md:p-8">
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div className="flex items-center gap-3 sm:gap-4 min-w-0 flex-1">
@@ -135,7 +166,7 @@ const PermitBanner: React.FC<PermitBannerProps> = ({ country, highlights }) => {
             <div className="min-w-0 flex-1">
               <div className="flex items-center gap-2 flex-wrap">
                 <h2 className="text-xl sm:text-2xl lg:text-3xl font-black text-white tracking-tight drop-shadow-sm">
-                  {country.country_name} – WORK PERMIT
+                  {country.country_name} – {permitLabel.toUpperCase()}
                 </h2>
                 <span className="bg-[#E91E63] text-white text-[11px] font-black uppercase px-2.5 py-0.5 rounded-full shadow-sm flex-shrink-0">
                   POPULAR
@@ -176,40 +207,33 @@ const PermitBanner: React.FC<PermitBannerProps> = ({ country, highlights }) => {
           </span>
         </div>
       </div>
-      <div ref={shareRef} className="print:hidden absolute top-4 right-4 sm:top-5 sm:right-5 z-20">
-        {isShareOpen && (
-          <div className="absolute top-11 right-0 sm:top-0 sm:right-11 bg-white/95 backdrop-blur-md rounded-2xl shadow-2xl border border-gray-200/80 p-2 flex items-center gap-1.5 flex-nowrap min-w-max z-30">
-            {shareButtons.map((item) => (
-              <button
-                key={item.name}
-                onClick={() => {
-                  item.action();
-                  setIsShareOpen(false);
-                }}
-                title={`Share on ${item.name}`}
-                className="w-8 h-8 rounded-full flex items-center justify-center transition-transform hover:scale-110 shadow-sm flex-shrink-0 cursor-pointer"
-                style={{ background: item.bg }}
-              >
-                {item.svg}
-              </button>
-            ))}
-            <button
-              onClick={handleCopyLink}
-              title={isCopied ? "Copied!" : "Copy Link"}
-              className={`w-8 h-8 rounded-full flex items-center justify-center transition-all hover:scale-110 shadow-sm flex-shrink-0 cursor-pointer ${isCopied ? "bg-emerald-500" : "bg-gray-700 hover:bg-gray-900"}`}
-            >
-              {isCopied ? <Check size={13} color="white" /> : <Link2 size={13} color="white" />}
-            </button>
-            <div className="hidden sm:block absolute -right-1.5 top-1/2 -translate-y-1/2 w-3 h-3 bg-white rotate-45 border-r border-t border-gray-200/80" />
-          </div>
-        )}
-        <button
-          onClick={() => setIsShareOpen((prev) => !prev)}
-          className={`w-9 h-9 rounded-full flex items-center justify-center transition-all shadow-lg cursor-pointer ${isShareOpen ? "bg-white text-[#2D1347]" : "bg-white/20 hover:bg-white/35 backdrop-blur-sm border border-white/30 text-white"}`}
-          title="Share this page"
-        >
-          <Share2 size={15} />
-        </button>
+      <div ref={shareRef} className="print:hidden absolute top-4 right-4 sm:top-5 sm:right-5 z-30">
+        <div className="relative">
+          <button
+            onClick={() => setIsShareOpen((prev) => !prev)}
+            className={`w-9 h-9 sm:w-10 sm:h-10 rounded-full flex items-center justify-center transition-all shadow-lg cursor-pointer ${
+              isShareOpen
+                ? "bg-white text-gray-900 shadow-xl"
+                : "bg-white/20 hover:bg-white/35 backdrop-blur-sm border border-white/30 text-white"
+            }`}
+            title="Share this page"
+            aria-label="Share this page"
+          >
+            <Share2 size={16} />
+          </button>
+
+          {isShareOpen && (
+            <SharePopover
+              onClose={() => setIsShareOpen(false)}
+              title={`${country.country_name} – ${permitLabel}`}
+              subtitle={highlights?.subtitle || "Authorized Labor Counseling & Government Shram Approval Support"}
+              image={highlights?.image || "https://images.unsplash.com/photo-1566073771259-6a8506099945?auto=format&fit=crop&q=80&w=1600"}
+              url={window.location.href}
+              onDownloadPdf={handlePrint}
+              align="right"
+            />
+          )}
+        </div>
       </div>
     </div>
   );

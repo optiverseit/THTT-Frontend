@@ -1,3 +1,4 @@
+import React from "react";
 import {
   AlertCircle,
   CircleCheck,
@@ -5,7 +6,7 @@ import {
   FileText,
   Zap,
 } from "lucide-react";
-import { formatDescription } from "../../../utils/formatDescription";
+import { formatDescription, hasCustomBullet } from "../../../utils/formatDescription";
 
 interface CountryProps {
   id: number;
@@ -31,23 +32,38 @@ interface DocumentRequirement {
   status: string;
 }
 
+export interface WorkPermitCountryInfoItem {
+  id: number;
+  country_id: number;
+  type: string;
+  content: string;
+  display_order: number;
+  status: string;
+}
+
 interface AboutPermitProps {
   id?: string;
   country: CountryProps;
   documentRequirements: DocumentRequirement[];
+  countryInformation?: WorkPermitCountryInfoItem[];
+  costDetailsSlot?: React.ReactNode;
 }
 
 const AboutPermit = ({
   country,
   documentRequirements,
+  countryInformation = [],
+  costDetailsSlot,
 }: AboutPermitProps) => {
-  const included = [
-    "Govt. Application Filling",
-    "FEO Coordination",
-    "Document Scanning",
-    "Insurance Help",
-    "Online Status Tracking",
-  ];
+  const apiIncluded = countryInformation
+    .filter(
+      (item) =>
+        item.type === "INCLUDED" &&
+        item.status === "ACTIVE" &&
+        item.content?.trim()
+    )
+    .sort((a, b) => (a.display_order ?? 0) - (b.display_order ?? 0))
+    .map((item) => item.content.trim());
 
   const policies = [
     "Non-Refundable Govt. & Welfare Fees (Once deposited into FEIMS portal)",
@@ -76,15 +92,26 @@ const AboutPermit = ({
           </h2>
         </header>
 
-        <div
-          className="text-gray-600 font-medium text-xs sm:text-sm leading-relaxed"
-          dangerouslySetInnerHTML={{
-            __html:
-              formatDescription(country.short_description) ||
-              "No description available.",
-          }}
-        />
+        {country.short_description ? (
+          <div
+            className="text-gray-600 font-medium text-base sm:text-[17px] leading-relaxed"
+            dangerouslySetInnerHTML={{
+              __html: formatDescription(country.short_description),
+            }}
+          />
+        ) : (
+          <p className="text-gray-400 font-semibold text-sm">
+            No description available.
+          </p>
+        )}
       </div>
+
+      {/* ── MOBILE ONLY: PERMIT COST (Above Requirement Documents) ── */}
+      {costDetailsSlot && (
+        <div className="block md:hidden">
+          {costDetailsSlot}
+        </div>
+      )}
 
       {/* ── CARD 2: REQUIREMENT DOCUMENTS ── */}
       <div className="rounded-2xl sm:rounded-3xl bg-white shadow-xl shadow-gray-200 border border-gray-100 p-6 sm:p-8">
@@ -98,21 +125,28 @@ const AboutPermit = ({
         </header>
 
         {documentRequirements.length > 0 ? (
-          <ul className="list-disc marker:text-pink-500 list-outside pl-5 space-y-2 mt-2">
-            {documentRequirements.map((document) => (
-              <li
-                key={document.id}
-                className="text-gray-600 font-semibold text-sm sm:text-base leading-snug"
-              >
-                {document.title}
-                {!document.is_required && (
-                  <span className="text-gray-400 font-normal text-xs ml-1">
-                    (Optional)
-                  </span>
-                )}
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-2 mt-2">
+            {documentRequirements.map((document) => {
+              const customBullet = hasCustomBullet(document.title);
+              return (
+                <div key={document.id} className="flex items-start gap-2.5 text-sm sm:text-[15px] text-gray-700 font-medium leading-snug">
+                  {!customBullet && (
+                    <div className="w-5 h-5 rounded bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <CircleCheck size={13} className="stroke-[2.5]" />
+                    </div>
+                  )}
+                  <div className="flex-1">
+                    <span>{document.title}</span>
+                    {document.is_required !== false ? (
+                      <span className="text-red-500 font-bold text-sm ml-1 select-none" title="Required Document">*</span>
+                    ) : (
+                      <span className="text-xs text-gray-400 italic ml-1.5">(Optional)</span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
         ) : (
           <p className="text-gray-400 font-semibold text-sm">
             No document requirements available.
@@ -121,27 +155,34 @@ const AboutPermit = ({
       </div>
 
       {/* ── CARD 3: WHAT'S INCLUDED ── */}
-      <div className="rounded-2xl sm:rounded-3xl bg-white shadow-xl shadow-gray-200 border border-gray-100 p-6 sm:p-8">
-        <header className="flex items-center gap-2.5 mb-3.5">
-          <div className="w-9 h-9 rounded-xl bg-pink-50 flex items-center justify-center text-pink-500 flex-shrink-0">
-            <Zap size={18} />
-          </div>
-          <h2 className="text-purple-950 font-bold text-base sm:text-xl tracking-tight">
-            WHAT&apos;S INCLUDED
-          </h2>
-        </header>
+      {apiIncluded.length > 0 && (
+        <div className="rounded-2xl sm:rounded-3xl bg-white shadow-xl shadow-gray-200 border border-gray-100 p-6 sm:p-8">
+          <header className="flex items-center gap-2.5 mb-3.5">
+            <div className="w-9 h-9 rounded-xl bg-pink-50 flex items-center justify-center text-pink-500 flex-shrink-0">
+              <Zap size={18} />
+            </div>
+            <h2 className="text-purple-950 font-bold text-base sm:text-xl tracking-tight">
+              WHAT&apos;S INCLUDED
+            </h2>
+          </header>
 
-        <ul className="list-disc marker:text-green-500 list-outside pl-5 space-y-2 mt-2">
-          {included.map((item, index) => (
-            <li
-              key={index}
-              className="text-gray-600 font-semibold text-sm sm:text-base leading-snug"
-            >
-              {item}
-            </li>
-          ))}
-        </ul>
-      </div>
+          <div className="space-y-2.5 mt-2">
+            {apiIncluded.map((item, index) => {
+              const customBullet = hasCustomBullet(item);
+              return (
+                <div key={index} className="flex items-start gap-2.5 text-sm sm:text-[15px] text-gray-700 font-medium leading-snug">
+                  {!customBullet && (
+                    <div className="w-5 h-5 rounded bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <CircleCheck size={13} className="stroke-[2.5]" />
+                    </div>
+                  )}
+                  <span className="flex-1">{item}</span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* POLICY */}
       <div className="flex flex-col sm:flex-row items-stretch w-full justify-between gap-6 mt-6 sm:mt-8">
@@ -154,16 +195,21 @@ const AboutPermit = ({
             Policy
           </h1>
 
-          <ul className="list-disc marker:text-gray-400 list-outside pl-5 mt-3 space-y-2">
-            {policies.map((item, index) => (
-              <li
-                key={index}
-                className="text-gray-300 font-medium text-xs sm:text-sm leading-relaxed"
-              >
-                {item}
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-2 mt-3">
+            {policies.map((item, index) => {
+              const customBullet = hasCustomBullet(item);
+              return (
+                <div key={index} className="flex items-start gap-2 text-xs sm:text-[13px] text-gray-300 font-medium leading-relaxed">
+                  {!customBullet && (
+                    <div className="w-4 h-4 rounded bg-pink-900/60 text-pink-400 flex items-center justify-center flex-shrink-0 mt-0.5">
+                      <AlertCircle size={11} />
+                    </div>
+                  )}
+                  <span className="flex-1">{item}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
         <div className="shadow-xl shadow-gray-200 w-full sm:w-[48%] rounded-2xl sm:rounded-3xl bg-white p-6 sm:p-8">
@@ -175,16 +221,21 @@ const AboutPermit = ({
             Terms &amp; Conditions
           </h1>
 
-          <ul className="list-disc marker:text-pink-400 list-outside pl-5 mt-3 space-y-2">
-            {terms.map((item, index) => (
-              <li
-                key={index}
-                className="text-gray-600 font-medium text-xs sm:text-sm leading-relaxed"
-              >
-                {item}
-              </li>
-            ))}
-          </ul>
+          <div className="space-y-2 mt-3">
+            {terms.map((item, index) => {
+              const customBullet = hasCustomBullet(item);
+              return (
+                <div key={index} className="flex items-start gap-2 text-xs sm:text-[13px] text-gray-600 font-medium leading-relaxed">
+                  {!customBullet && (
+                    <div className="w-4 h-4 rounded bg-purple-100 text-[#4B1E7A] flex items-center justify-center flex-shrink-0 mt-0.5 font-bold text-[10px] leading-none">
+                      •
+                    </div>
+                  )}
+                  <span className="flex-1">{item}</span>
+                </div>
+              );
+            })}
+          </div>
         </div>
       </div>
     </div>

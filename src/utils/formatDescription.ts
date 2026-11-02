@@ -19,7 +19,7 @@ const ROMAN_RE = /^(i{1,3}|iv|vi{0,3}|ix|xi{0,3}|xiv|xv|xvi{0,3}|xix|xx)[\.\)]\s
 const ALPHA_SECTION_RE = /^[A-Z][\.\)]\s+/;
 const NUMBERED_RE = /^\d+[\.\)]\s+/;
 const LOWER_ALPHA_RE = /^[a-z][\.\)]\s+/;
-const BULLET_RE = /^[\u2022\u25cf\u25cb\-\*]\s+/;
+const BULLET_RE = /^[\u2022\u25cf\u25cb\-\*\+]\s+/;
 
 // If content contains advanced HTML elements (tables, iframes, styles), leave intact
 const COMPLEX_HTML_RE = /<(table|thead|tbody|tr|td|th|iframe|svg|video|audio)[\s>]/i;
@@ -70,7 +70,7 @@ export function formatDescription(raw: string | null | undefined): string {
       const isFirst = parts.length === 0;
       closeList();
       parts.push(
-        `<p style="font-weight:800;color:#200B3B;margin:${isFirst ? "0" : "16px"} 0 5px 0;font-size:0.95em;letter-spacing:0.01em;">${escapeHtml(
+        `<p style="font-weight:800;color:#200B3B;margin:${isFirst ? "0" : "16px"} 0 5px 0;font-size:0.95em;letter-spacing:0.01em;">${parseInlineFormatting(
           trimmed
         )}</p>`
       );
@@ -82,7 +82,7 @@ export function formatDescription(raw: string | null | undefined): string {
       const isFirst = parts.length === 0;
       closeList();
       parts.push(
-        `<p style="font-weight:700;color:#4B1E7A;margin:${isFirst ? "0" : "10px"} 0 4px 14px;font-size:0.89em;">${escapeHtml(
+        `<p style="font-weight:700;color:#4B1E7A;margin:${isFirst ? "0" : "10px"} 0 4px 14px;font-size:0.89em;">${parseInlineFormatting(
           trimmed
         )}</p>`
       );
@@ -151,17 +151,16 @@ export function formatDescription(raw: string | null | undefined): string {
 
     if (
       trimmed.endsWith(":") &&
-      trimmed.length <= 80 &&
+      trimmed.length <= 130 &&
       !hasSentencePunctuation &&
       !isUrl
     ) {
       const isFirst = parts.length === 0;
       closeList();
       parts.push(
-        `<p style="font-weight:800;color:#2D1347;margin:${isFirst ? "0" : "14px"} 0 3px 0;font-size:0.9em;letter-spacing:0.01em;">${escapeHtml(
+        `<p style="font-weight:800;color:#2D1347;margin:${isFirst ? "0" : "14px"} 0 3px 0;font-size:0.9em;letter-spacing:0.01em;">${parseInlineFormatting(
           trimmed
         )}</p>`
-
       );
       continue;
     }
@@ -172,7 +171,7 @@ export function formatDescription(raw: string | null | undefined): string {
 
     closeList();
     parts.push(
-      `<p style="color:#4B5563;margin:${isFirst ? "0" : "5px"} 0 5px 0;font-size:0.875em;line-height:1.75;">${escapeHtml(
+      `<p style="color:#4B5563;margin:${isFirst ? "0" : "5px"} 0 5px 0;font-size:0.875em;line-height:1.75;">${parseInlineFormatting(
         trimmed
       )}</p>`
     );
@@ -182,7 +181,7 @@ export function formatDescription(raw: string | null | undefined): string {
   return parts.join("");
 }
 
-/** Formats list item content, highlighting label before '–', '-', or ':' */
+/** Formats list item content, highlighting label before '–', '-', or ':' and supporting **bold** */
 function formatItemContent(content: string): string {
   const sepMatch = content.match(/^([^–—\-\:]{2,50})\s*([–—\-]|:)\s+(.*)$/);
   if (sepMatch) {
@@ -190,9 +189,18 @@ function formatItemContent(content: string): string {
     const sepDisplay = sep === ":" ? ": " : " – ";
     return `<strong style="font-weight:700;color:#1F2937;">${escapeHtml(
       label.trim()
-    )}</strong>${sepDisplay}${escapeHtml(rest.trim())}`;
+    )}</strong>${sepDisplay}${parseInlineFormatting(rest.trim())}`;
   }
-  return escapeHtml(content);
+  return parseInlineFormatting(content);
+}
+
+/** Parses inline styling such as **bold** and escapes HTML safely */
+function parseInlineFormatting(str: string): string {
+  const escaped = escapeHtml(str);
+  // Support **bold** and __bold__ syntax anywhere in text
+  return escaped
+    .replace(/\*\*(.+?)\*\*/g, '<strong style="font-weight:700;color:#1F2937;">$1</strong>')
+    .replace(/__(.+?)__/g, '<strong style="font-weight:700;color:#1F2937;">$1</strong>');
 }
 
 /** Minimal HTML escaping for plain-text paths */
@@ -203,3 +211,22 @@ function escapeHtml(str: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;");
 }
+
+
+export const hasCustomBullet = (text: string | null | undefined): boolean => {
+  if (!text) return false;
+  const clean = text.replace(/<[^>]+>/g, "").trim();
+  return /^(\p{Extended_Pictographic}|\p{Emoji}|[•\-\*\u2700-\u27BF\uE000-\uF8FF])/u.test(clean);
+};
+
+export const splitInclusions = (text?: string | null): string[] => {
+  if (!text) return [];
+  const normalized = text
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li)>/gi, "\n")
+    .replace(/<[^>]+>/g, "");
+  return normalized
+    .split(/\r?\n/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+};

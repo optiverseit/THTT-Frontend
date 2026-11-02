@@ -63,7 +63,7 @@ const Footer: React.FC = () => {
   };
 
   return (
-    <footer className="print:hidden w-full bg-[#080C16] text-white pt-16 pb-8 px-4 sm:px-6 lg:px-12 relative z-20 border-t border-white/5" style={{ fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
+    <footer data-nosnippet className="print:hidden w-full bg-[#080C16] text-white pt-16 pb-8 px-4 sm:px-6 lg:px-12 relative z-20 border-t border-white/5" style={{ fontFamily: "'Inter', ui-sans-serif, system-ui, sans-serif" }}>
       <div className="max-w-7xl mx-auto">
         
         {/* ── TOP SECTION: 4 COLUMNS ── */}
@@ -207,28 +207,6 @@ const Footer: React.FC = () => {
                   triphimalayatt@gmail.com
                 </a>
               </li>
-              <li className="flex items-center gap-3">
-                <MessageCircle size={16} className="text-[#E11D48] flex-shrink-0" />
-                <a
-                  href="https://wa.me/9779800000003?text=Hello%20Trip%20Himalaya!%20I%20would%20like%20to%20inquire%20about%20your%20services."
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-white transition-colors text-emerald-400"
-                >
-                  WhatsApp: +977 9800000003
-                </a>
-              </li>
-              <li className="flex items-center gap-3">
-                <Globe size={16} className="text-[#E11D48] flex-shrink-0" />
-                <a
-                  href="https://triphimalaya.com.np"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="hover:text-white transition-colors"
-                >
-                  triphimalaya.com.np
-                </a>
-              </li>
             </ul>
           </div>
 
@@ -317,6 +295,31 @@ const Footer: React.FC = () => {
           </div>
         </div>
 
+        {/* ── GOVERNMENT CREDENTIALS & ENTITY VERIFICATION ── */}
+        <div className="border-t border-white/10 pt-6 pb-2 text-xs text-gray-400">
+          <div className="flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-center">
+            <span className="font-semibold text-gray-300">
+              Govt. Reg No: <span className="text-white font-bold">354065/81/82</span>
+            </span>
+            <span className="hidden sm:inline text-gray-600">•</span>
+            <span className="font-semibold text-gray-300">
+              PAN / VAT: <span className="text-white font-bold">621233773</span>
+            </span>
+            <span className="hidden sm:inline text-gray-600">•</span>
+            <span className="font-semibold text-gray-300">
+              Tourism License No: <span className="text-white font-bold">4584/082/83</span>
+            </span>
+            <span className="hidden sm:inline text-gray-600">•</span>
+            <span className="font-semibold text-gray-300">
+              Head Office: <span className="text-white font-medium">Ward No. 9, Shambhu Marg, Airport, Kathmandu</span>
+            </span>
+          </div>
+          <p className="text-[11px] text-gray-400 text-center mt-2.5">
+            Trip Himalaya Tours and Travels Pvt. Ltd. (est. 2024) operates exclusively on{" "}
+            <span className="text-rose-400 font-bold">triphimalaya.com.np</span>
+          </p>
+        </div>
+
         {/* ── BOTTOM BAR: COPYRIGHT & DEVELOPED BY ── */}
         <div className="flex flex-col sm:flex-row items-center justify-between gap-4 pt-4 text-xs sm:text-[13px] font-medium text-gray-400 tracking-wide">
           <p>© {new Date().getFullYear()} Trip Himalaya Tours &amp; Travels Pvt. Ltd. All Rights Reserved.</p>
@@ -337,7 +340,7 @@ const Footer: React.FC = () => {
 
       {/* Floating Chat Button (Bottom-Right) */}
       <a
-        href="https://wa.me/9779800000000"
+        href="https://wa.me/9779851420882"
         target="_blank"
         rel="noopener noreferrer"
         aria-label="Chat on WhatsApp"

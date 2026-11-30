@@ -1,4 +1,4 @@
-﻿import "./App.css";
+import "./App.css";
 import { Routes, Route, useLocation } from "react-router-dom";
 import Header from "./components/layout/Header";
 import Footer from "./components/layout/Footer";
@@ -72,6 +72,7 @@ import { GlobalCurrencyProvider } from "./context/CurrencyContext";
 import { FaqProvider } from "./context/FaqContext";
 import PaymentSuccess from "./pages/PaymentSuccess";
 import PaymentFailure from "./pages/PaymentFailure";
+import { THTTAIAssistance } from "./THTT_AI_Assistance";
 
 const MainLayout = () => {
   const { isLoggedIn } = useAuth();
@@ -248,6 +249,9 @@ const MainLayout = () => {
           <Footer />
         </div>
       )}
+
+      {/* THTT AI Assistance Floating Expert System */}
+      <THTTAIAssistance />
     </>
   );
 };

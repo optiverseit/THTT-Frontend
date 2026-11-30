@@ -337,17 +337,6 @@ const Footer: React.FC = () => {
         </div>
 
       </div>
-
-      {/* Floating Chat Button (Bottom-Right) */}
-      <a
-        href="https://wa.me/9779851420882"
-        target="_blank"
-        rel="noopener noreferrer"
-        aria-label="Chat on WhatsApp"
-        className="fixed bottom-6 right-6 z-50 w-12 h-12 rounded-full bg-[#22C55E] hover:bg-[#16A34A] text-white flex items-center justify-center shadow-2xl hover:scale-110 active:scale-95 transition-all cursor-pointer"
-      >
-        <MessageCircle size={24} className="fill-white" />
-      </a>
     </footer>
   );
 };

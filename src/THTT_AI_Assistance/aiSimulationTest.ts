@@ -615,7 +615,37 @@ function buildTestCases(): TestCase[] {
     }
   }
 
-  // Scale to 10,000+ diverse questions across services, items, WH-questions, typos, and out-of-scope refusals
+  // Clarification & Ambiguous Queries (short, vague, or multi-match)
+  for (const cq of [
+    "price?", "duration?", "highlights?", "yes", "ok", "recommend something",
+    "plan a trip", "i want to travel", "help me choose", "kathmandu", "australia",
+  ]) {
+    cases.push({
+      suite: "Clarification & Ambiguity",
+      query: cq,
+      expectMatch: (r) => !r.showContactFallback && r.text.includes("?"),
+      expectedDesc: "Asks a helpful clarifying question",
+    });
+  }
+
+  // Long Multi-Clause Conversational Questions
+  const longTemplates = [
+    (item: string) => `hello, i am planning a trip to nepal next month and would like to know all the details about ${item} including price and duration`,
+    (item: string) => `hi there can you please tell me more about ${item} and how safe and comfortable it is for travelers`,
+    (item: string) => `i would really appreciate if you could share the overview and highlights for ${item} on your website`,
+  ];
+  for (const [itemName, expectedTokens] of itemSpecs) {
+    for (const tmpl of longTemplates) {
+      cases.push({
+        suite: "Long Conversational Queries",
+        query: tmpl(itemName),
+        expectMatch: contains(expectedTokens),
+        expectedDesc: `Long query matches ${itemName}`,
+      });
+    }
+  }
+
+  // Scale to 50,000+ diverse short & long questions across services, items, WH-questions, typos, and out-of-scope refusals
   const extraWhStarters = [
     "what", "where", "when", "why", "who", "which", "whose", "how", "how much", "how many",
     "how long", "how far", "how often", "how soon", "how early", "how late",
@@ -629,20 +659,44 @@ function buildTestCases(): TestCase[] {
     "summary of", "overview of", "can you tell me about", "please tell me about",
     "i need info on", "do you have", "could you explain", "share details on", "tell me",
   ];
-  for (const [svc, expected] of servicePhrases) {
-    for (const wh of extraWhStarters) {
-      for (const mod of extraModifiers) {
-        if (cases.length >= 10500) break;
-        cases.push({
-          suite: "10K Scale WH × Services",
-          query: `${wh} ${mod} ${svc}`,
-          expectMatch: contains([expected]),
-          expectedDesc: `Service ${svc} for '${wh} ${mod}'`,
-        });
+  const longPrefixes = [
+    "",
+    "hello, ",
+    "hi i am planning a trip next month, ",
+    "please help me understand ",
+    "could you kindly share ",
+    "i would like to know ",
+  ];
+  for (const lp of longPrefixes) {
+    for (const [svc, expected] of servicePhrases) {
+      for (const wh of extraWhStarters) {
+        for (const mod of extraModifiers) {
+          if (cases.length >= 50000) break;
+          cases.push({
+            suite: "50K Scale Short & Long WH",
+            query: `${lp}${wh} ${mod} ${svc}`.trim(),
+            expectMatch: contains([expected]),
+            expectedDesc: `Service ${svc} for '${lp}${wh} ${mod}'`,
+          });
+        }
+        if (cases.length >= 50000) break;
       }
-      if (cases.length >= 10500) break;
+      if (cases.length >= 50000) break;
     }
-    if (cases.length >= 10500) break;
+    if (cases.length >= 50000) break;
+  }
+
+  // Add extra long item-specific & out-of-scope questions to pass 50,000 cleanly
+  while (cases.length < 50050) {
+    const idx = cases.length % itemSpecs.length;
+    const [itemName, expectedTokens] = itemSpecs[idx];
+    const wh = extraWhStarters[cases.length % extraWhStarters.length];
+    cases.push({
+      suite: "50K Scale Short & Long Items",
+      query: `hi, ${wh} is ${itemName} on trip himalaya`,
+      expectMatch: contains(expectedTokens),
+      expectedDesc: `Item ${itemName}`,
+    });
   }
 
   return cases;

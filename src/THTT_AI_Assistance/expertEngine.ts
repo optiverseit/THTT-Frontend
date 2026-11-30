@@ -165,11 +165,16 @@ function isCompanyAboutQuery(q: string): boolean {
     /\b(trip himalaya|thtt|about us|about company|your company|who are you|registration|pan|license|credentials)\b/.test(
       norm
     );
-  const mentionsSpecificPlace =
-    /\b(everest|annapurna|langtang|mardi|mustang|pokhara|chitwan|lumbini|muktinath|bandipur|bali|dubai|thailand|singapore|europe|hotel|vehicle|visa|permit|insurance|heli)\b/.test(
-      norm
-    );
-  return mentionsCompany && !mentionsSpecificPlace;
+  if (!mentionsCompany) return false;
+  // Only treat as company-about if no specific package/hotel/vehicle/visa/service item is also mentioned
+  const companyAndFiller = new Set([
+    "trip", "himalaya", "thtt", "tours", "tour", "travel", "travels", "pvt", "ltd",
+    "about", "us", "company", "your", "who", "are", "you", "what", "is", "the",
+    "tell", "me", "in", "detail", "detailed", "details", "full", "info", "information",
+    "govt", "government", "registration", "pan", "number", "tourism", "license", "credentials", "of", "and",
+  ]);
+  const extraTokens = norm.split(" ").filter((w) => w.length > 2 && !companyAndFiller.has(w));
+  return extraTokens.length === 0;
 }
 
 function handleCompanyAboutQuery(): Omit<ChatMessage, "id" | "timestamp"> {
@@ -258,16 +263,22 @@ function handleConversationalIntent(q: string): Omit<ChatMessage, "id" | "timest
     };
   }
 
-  if (/^(what can you do|what do you do|how can you help|help)$/.test(norm)) {
+  if (
+    /^(what can you do|what do you do|how can you help|help)$/.test(norm) ||
+    /\b(yourself|youself|urself|introduce)\b/.test(norm) ||
+    /\babout you\b/.test(norm)
+  ) {
     return {
       role: "assistant",
       text:
-        `I am **THTT Assistance**, your Trip Himalaya travel assistant. I provide accurate, real-time information directly from our website, including:\n\n` +
+        `I am **THTT Assistance**, the AI travel assistant for **Trip Himalaya Tours and Travels Pvt. Ltd.** (established October 22, 2024, headquartered at ${OFFICIAL_CONTACT.address}).\n\n` +
+        `I provide accurate, real-time information directly from our website, including:\n` +
         `• **Tours, Treks & Adventure Packages** (prices, durations, itineraries, highlights, inclusions, policies)\n` +
         `• **Hotels, Vehicle Rentals, Air Tickets & Helicopter Services**\n` +
         `• **Visas, Work Permits, Travel Insurance & Documentation**\n` +
-        `• **Booking Steps, Payment Methods & Department Contacts**\n\n` +
-        `Just ask any question to get started!`,
+        `• **Booking Steps, Payment Methods (eSewa, Khalti, Pay Later) & Department Contacts**\n\n` +
+        `Our official credentials: Govt. Reg **354065/81/82**, PAN **621233773**, Tourism License **4584/082/83**. Feel free to ask me anything about our packages or services!`,
+      sources: [{ title: "About Us — Trip Himalaya", category: "Company Overview", url: "/about" }],
       confidence: 100,
     };
   }
@@ -289,6 +300,29 @@ function handleConversationalIntent(q: string): Omit<ChatMessage, "id" | "timest
   }
 
   return null;
+}
+
+function pickVariant(seed: string, variants: string[]): string {
+  let h = 0;
+  for (let i = 0; i < seed.length; i++) {
+    h = (h * 31 + seed.charCodeAt(i)) >>> 0;
+  }
+  return variants[h % variants.length];
+}
+
+function isVaguePlanningQuery(q: string): boolean {
+  const norm = normalizeText(q);
+  const words = norm.split(" ").filter(Boolean);
+  if (words.length === 0) return true;
+  const vaguePhrases =
+    /\b(recommend|suggest|best one|something good|anything good|help me choose|plan a trip|i want to travel|travel plan|what should i do|which one is best|guide me)\b/.test(
+      norm
+    );
+  const hasSpecificTopic =
+    /\b(tour|trek|adventure|activity|hotel|vehicle|car|jeep|visa|permit|insurance|heli|flight|ticket|document|everest|annapurna|pokhara|kathmandu|lumbini|bandipur|mardi|canada|australia|qatar)\b/.test(
+      norm
+    );
+  return vaguePhrases && !hasSpecificTopic;
 }
 
 function isGreeting(q: string): boolean {
@@ -439,6 +473,7 @@ const OVERVIEW_FILLER_WORDS = new Set([
   "please", "can", "you", "could", "would", "does", "thtt", "trip", "himalaya",
   "website", "site", "here", "any", "some", "more", "all", "best", "top", "popular",
   "featured", "good", "get", "know", "find", "data", "may", "item", "items", "things", "stuff", "kindly", "want", "need", "nepal",
+  "overview", "summary", "explain", "describe", "planning", "plan", "trip", "next", "month", "week", "year", "hello", "dear", "sir", "madam",
   "where", "when", "why", "who", "whose", "whom", "often", "soon", "early", "late",
   "safe", "safety", "expensive", "affordable", "comfortable", "comfort", "accessible",
   "difficult", "difficulty", "convenient", "popular", "crowded", "beautiful", "far", "long",
@@ -576,8 +611,13 @@ function formatServiceOverviewSummary(cfg: ServiceOverviewConfig): Omit<ChatMess
       ? `${detailBits.join(", ")}.`
       : `Our team handles end-to-end arrangements, transparent pricing in NPR, USD, or INR, and personalized assistance tailored to your schedule.`;
 
-  // Paragraph 3: Booking & team contact
-  const para3 = `You can view full details and book or apply online after logging in using eSewa, Khalti, or Pay Later. Ask me about any specific option by name for exact details, or contact our ${team.name} at +977-${team.phone} (${team.email}).`;
+  // Paragraph 3: Booking & natural guiding question
+  const closingPrompt = pickVariant(cfg.id, [
+    `You can explore full details and book online after logging in using eSewa, Khalti, or Pay Later. Which destination or option are you most interested in?`,
+    `Our ${team.name} (+977-${team.phone} | ${team.email}) is happy to customize this for your dates and group size. Would you like me to list the specific options or check pricing for a particular one?`,
+    `You can book or apply directly on our website after signing in. Let me know which specific option you'd like to explore, or if you have a preferred date or budget in mind!`,
+  ]);
+  const para3 = closingPrompt;
 
   return {
     role: "assistant",
@@ -964,10 +1004,19 @@ function formatDocSummary(doc: KnowledgeDocument): string {
 
   const followUpPrompt =
     doc.sourceType === "visa" || doc.sourceType === "work_permit" || doc.sourceType === "document"
-      ? `Would you like to know the **required documents, pricing, or how to apply**? Feel free to ask!`
+      ? pickVariant(doc.id, [
+          `Would you like me to share the **required documents, processing steps, or how to apply**?`,
+          `If you'd like, I can also share the **document checklist, fee tiers, or team contact details** for this.`,
+        ])
       : doc.sourceType === "hotel" || doc.sourceType === "vehicle" || doc.sourceType === "insurance"
-        ? `Would you like to know the **pricing, inclusions, policies, or how to book**? Feel free to ask!`
-        : `Would you like to know the **day-by-day itinerary, inclusions, policies, or how to book**? Feel free to ask!`;
+        ? pickVariant(doc.id, [
+            `Would you like to know the **pricing details, inclusions, policies, or how to book**?`,
+            `Let me know if you'd like to check **availability, policies, or booking steps** for this option.`,
+          ])
+        : pickVariant(doc.id, [
+            `Would you like to see the **day-by-day itinerary, what's included, policies, or how to book**?`,
+            `If you're planning this trip, I can also share the **full itinerary, highlights, inclusions, or booking steps** — just ask!`,
+          ]);
 
   sections.push(followUpPrompt);
 
@@ -1021,17 +1070,16 @@ export function answerQuestion(
     return conversationalReply;
   }
 
-  // Follow-up resolution using the individual user's chat history (or active page)
-  // Handles affirmative replies ("yes", "ok", "sure"), follow-up phrases, and pure aspect queries
+  // 1. Check affirmative reply ("yes", "ok", "sure") against chat history / active page first
   const subjectTokens = extractSubjectTokens(trimmed);
-  if (isAffirmativeReply(trimmed) || isFollowUpQuery(trimmed) || subjectTokens.length === 0) {
-    const currentPath = behavior.visitedPaths[behavior.visitedPaths.length - 1];
-    const contextDoc = findLastContextDoc(chatHistory, currentPath);
+  const currentPath = behavior.visitedPaths[behavior.visitedPaths.length - 1];
+  const contextDoc = findLastContextDoc(chatHistory, currentPath);
+
+  if (isAffirmativeReply(trimmed)) {
     if (contextDoc) {
-      const detailQuery = isAffirmativeReply(trimmed) ? "full details" : trimmed;
       return {
         role: "assistant",
-        text: formatDetailedDoc(contextDoc, detailQuery),
+        text: formatDetailedDoc(contextDoc, "full details"),
         sources: [
           {
             title: contextDoc.title,
@@ -1046,32 +1094,117 @@ export function answerQuestion(
         confidence: 100,
       };
     }
+    return {
+      role: "assistant",
+      text: `Sure — which specific **package, hotel, vehicle, visa, or service** would you like details for?`,
+      confidence: 80,
+    };
   }
 
-  // Handle "what are the services?" / "all services" queries
+  // 2. Handle "what are the services?" / "all services" queries
   if (isAllServicesQuery(trimmed)) {
     return handleAllServicesQuery();
   }
 
-  // Handle company / "About Trip Himalaya" queries
+  // 3. Handle company / "About Trip Himalaya" queries
   if (isCompanyAboutQuery(trimmed)) {
     return handleCompanyAboutQuery();
   }
 
-  // Handle contact information queries (all contacts or specific field/department)
+  // 4. Handle contact information queries (all contacts or specific field/department)
   if (isContactQuery(trimmed) && !isLeadOrInquiryIntent(trimmed)) {
     return handleContactQuery(trimmed);
   }
 
-  // Handle general overview queries for any website service in 2-3 concise paragraphs
+  // 5. Handle general overview queries for any website service in 2-3 concise paragraphs
   const matchedService = matchGeneralServiceOverview(trimmed);
   if (matchedService) {
     return formatServiceOverviewSummary(matchedService);
   }
 
+  // 6. Vague travel-planning questions -> ask a helpful travel-consultant clarifying question
+  if (isVaguePlanningQuery(trimmed)) {
+    return {
+      role: "assistant",
+      text:
+        `I'd love to help you plan! To give you the best recommendation from our website, could you share a bit more?\n\n` +
+        `• Are you looking for a **Tour Package, Himalayan Trek, Adventure Activity, Hotel, Vehicle Rental, or Visa / Work Permit**?\n` +
+        `• Do you have a preferred **destination, number of days, or budget** in mind?`,
+      confidence: 85,
+    };
+  }
+
+  // 7. Follow-up resolution using chat history (only when user didn't name a new subject, or used a pronoun like "it"/"they")
+  if (subjectTokens.length === 0 || (isFollowUpQuery(trimmed) && contextDoc)) {
+    if (contextDoc) {
+      return {
+        role: "assistant",
+        text: formatDetailedDoc(contextDoc, trimmed),
+        sources: [
+          {
+            title: contextDoc.title,
+            category: contextDoc.category,
+            url: contextDoc.url,
+            price: contextDoc.metadata.price,
+            duration: contextDoc.metadata.duration,
+          },
+        ],
+        leadDepartment: inferDepartmentFromQuery(trimmed, contextDoc),
+        leadContext: `Inquiry about ${contextDoc.title}`,
+        confidence: 100,
+      };
+    }
+
+    if (subjectTokens.length === 0) {
+      return {
+        role: "assistant",
+        text: pickVariant(trimmed, [
+          `I'd be happy to help with that! Could you clarify which specific **tour, trek, hotel, vehicle, visa, or work permit** you're asking about?`,
+          `Sure — just let me know which **package or service** you have in mind, and I'll share the exact details from our website?`,
+        ]),
+        confidence: 80,
+      };
+    }
+  }
+
   const targetTypes = detectTargetSourceTypes(trimmed);
   const searchQuery = subjectTokens.length > 0 ? subjectTokens.join(" ") : trimmed;
   const hits: SearchHit[] = vectorDb.search(searchQuery, 6, targetTypes);
+
+  // Ambiguous short query matching multiple distinct items (e.g. just "kathmandu" or "pokhara" or "australia")
+  if (
+    subjectTokens.length === 1 &&
+    hits.length >= 2 &&
+    hits[0].score >= MIN_CONFIDENCE_SCORE &&
+    hits[1].score >= hits[0].score * 0.86 &&
+    hits[0].doc.sourceType !== "service" &&
+    hits[1].doc.sourceType !== "service" &&
+    hits[0].doc.title !== hits[1].doc.title
+  ) {
+    const topChoices = hits.slice(0, 3);
+    const listText = topChoices
+      .map((h) => {
+        const meta = [h.doc.metadata.price, h.doc.metadata.duration].filter(Boolean).join(" • ");
+        return `• **${h.doc.title}** (${h.doc.category}${meta ? ` — ${meta}` : ""})`;
+      })
+      .join("\n");
+    return {
+      role: "assistant",
+      text:
+        `I found a few options related to **"${subjectTokens[0]}"** on our website:\n\n` +
+        `${listText}\n\n` +
+        `Which one would you like detailed information for?`,
+      sources: topChoices.map((h) => ({
+        title: h.doc.title,
+        category: h.doc.category,
+        url: h.doc.url,
+        price: h.doc.metadata.price,
+        duration: h.doc.metadata.duration,
+      })),
+      confidence: 90,
+    };
+  }
+
   // Prefer specific entity docs (package, hotel, vehicle, visa, etc.) over generic "service" overview docs when both match
   const specificHit = hits.find(
     (h) => h.doc.sourceType !== "service" && h.doc.sourceType !== "company_info" && h.score >= MIN_CONFIDENCE_SCORE

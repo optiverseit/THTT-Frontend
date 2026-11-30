@@ -161,6 +161,7 @@ class WebsiteVectorDatabase {
   private docs = new Map<string, KnowledgeDocument>();
   private vectors = new Map<string, VectorRecord>();
   private idf = new Map<string, number>();
+  private avgDocLen = 60;
   private lastSyncAt: number | null = null;
   private dbPromise: Promise<IDBDatabase | null> | null = null;
   private loaded = false;
@@ -246,19 +247,25 @@ class WebsiteVectorDatabase {
   private recomputeIdf(): void {
     const df = new Map<string, number>();
     const N = Math.max(this.docs.size, 1);
+    let totalLen = 0;
 
     for (const doc of this.docs.values()) {
-      const unique = new Set(
-        tokenize(`${doc.title} ${doc.category} ${doc.keywords.join(" ")} ${doc.content}`, false)
+      const tokens = tokenize(
+        `${doc.title} ${doc.category} ${doc.keywords.join(" ")} ${doc.content}`,
+        false
       );
+      totalLen += tokens.length;
+      const unique = new Set(tokens);
       for (const t of unique) {
         df.set(t, (df.get(t) || 0) + 1);
       }
     }
 
+    this.avgDocLen = Math.max(totalLen / N, 1);
     this.idf.clear();
     for (const [term, freq] of df.entries()) {
-      this.idf.set(term, Math.log((N + 1) / (freq + 0.5)) + 1);
+      // Okapi BM25 smoothed IDF (always positive)
+      this.idf.set(term, Math.log((N - freq + 0.5) / (freq + 0.5) + 1));
     }
   }
 
@@ -280,11 +287,16 @@ class WebsiteVectorDatabase {
       tf[t] = (tf[t] || 0) + 1;
     }
 
+    // Okapi BM25 term weighting with length normalization (k1 = 1.5, b = 0.75)
+    const k1 = 1.5;
+    const b = 0.75;
+    const dl = Math.max(tokens.length, 1);
+    const lenNorm = 1 - b + b * (dl / Math.max(this.avgDocLen, 1));
+
     const termWeights: Record<string, number> = {};
     for (const [term, count] of Object.entries(tf)) {
       const idfVal = this.idf.get(term) ?? 1.5;
-      // Sublinear TF scaling
-      termWeights[term] = (1 + Math.log(count)) * idfVal;
+      termWeights[term] = ((count * (k1 + 1)) / (count + k1 * lenNorm)) * idfVal;
     }
 
     const ngramWeights = buildCharNgrams(`${doc.title} ${doc.category} ${doc.keywords.join(" ")} ${doc.content}`);
@@ -441,6 +453,16 @@ class WebsiteVectorDatabase {
       const termSim = cosineSimilarity(qTermVec, qTermNorm, vec.termWeights, vec.termNorm);
       const ngramSim = cosineSimilarity(qNgramVec, qNgramNorm, vec.ngramWeights, vec.ngramNorm);
 
+      // Direct BM25 relevance signal normalized across query terms
+      let bm25Raw = 0;
+      for (const qt of queryTokens) {
+        if (vec.termWeights[qt]) {
+          bm25Raw += vec.termWeights[qt];
+        }
+      }
+      const bm25Norm =
+        queryTokens.length > 0 ? Math.min(bm25Raw / (queryTokens.length * 4.5), 1) : 0;
+
       // Exact phrase & title match boosts
       const normTitle = normalizeText(doc.title);
       const normContent = normalizeText(doc.content);
@@ -474,7 +496,12 @@ class WebsiteVectorDatabase {
         rawQueryTokens.length > 0 ? matchedTerms.length / rawQueryTokens.length : 0;
 
       const combinedScore =
-        termSim * 0.44 + ngramSim * 0.25 + coverageRatio * 0.13 + titleMatchRatio * 0.18 + phraseBoost;
+        termSim * 0.34 +
+        bm25Norm * 0.16 +
+        ngramSim * 0.21 +
+        coverageRatio * 0.11 +
+        titleMatchRatio * 0.18 +
+        phraseBoost;
 
       if (combinedScore > 0.05) {
         hits.push({

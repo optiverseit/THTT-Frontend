@@ -38,7 +38,7 @@ function makeTestDoc(
   };
 }
 
-async function seedTestVectorDb(): Promise<void> {
+export async function seedTestVectorDb(): Promise<void> {
   const docs: KnowledgeDocument[] = [
     makeTestDoc(
       "company_info:overview",
@@ -345,7 +345,7 @@ async function seedTestVectorDb(): Promise<void> {
   await vectorDb.syncDocuments(docs, new Set(["company_info", "service", "package", "hotel", "vehicle", "visa", "work_permit", "insurance", "document"]));
 }
 
-function buildTestCases(): TestCase[] {
+export function buildTestCases(): TestCase[] {
   const cases: TestCase[] = [];
   const contains = (needles: string[]) => (reply: Omit<ChatMessage, "id" | "timestamp">) => {
     const low = reply.text.toLowerCase();
@@ -362,7 +362,9 @@ function buildTestCases(): TestCase[] {
   }
   for (const c of [
     "can i ask you something?", "may i ask a question?", "i have a question", "can you help me?",
-    "help me", "are you there", "what can you do", "what do you do", "how are you", "thank you", "thanks", "bye", "goodbye"
+    "help me", "are you there", "what can you do", "what do you do", "how are you",
+    "who are you", "why are you", "why trip himalaya", "tell me about youself",
+    "thank you", "thanks", "bye", "goodbye"
   ]) {
     cases.push({
       suite: "Conversational Agent",
@@ -375,7 +377,7 @@ function buildTestCases(): TestCase[] {
   // 2. Company & About (60 variations)
   for (const q of [
     "about thtt", "about trip himalaya", "tell me about trip himalaya tours and travel in detailed",
-    "who are you", "about us", "what is trip himalaya registration", "pan number of trip himalaya", "tourism license"
+    "about us", "what is trip himalaya registration", "pan number of trip himalaya", "tourism license"
   ]) {
     cases.push({
       suite: "Company & About",
@@ -743,6 +745,146 @@ export async function runSimulation(): Promise<void> {
     for (const f of s.failures) {
       console.log(`    FAIL: ${f}`);
     }
+  }
+
+  // ── SEMANTIC APPROPRIATENESS & LIVE-DB RESILIENCE SUITE ──
+  const semanticChecks: { name: string; pass: boolean; detail?: string }[] = [];
+
+  // 1. Distinctness across persona & company queries
+  const rWho = answerQuestion("who are you", behavior, []);
+  const rWhy = answerQuestion("why are you", behavior, []);
+  const rSelf = answerQuestion("tell me about yourself", behavior, []);
+  const rWhyThtt = answerQuestion("why trip himalaya", behavior, []);
+  const rAbout1 = answerQuestion("about thtt", behavior, []);
+  const rAbout2 = answerQuestion("can you provide me information about thtt", behavior, []);
+  const distinctCount = new Set([rWho.text, rWhy.text, rSelf.text, rWhyThtt.text, rAbout1.text]).size;
+  semanticChecks.push({
+    name: "Distinct persona & company answers (5 unique responses)",
+    pass: distinctCount === 5,
+    detail: `Unique responses: ${distinctCount}/5`,
+  });
+  semanticChecks.push({
+    name: "Polite company query matches company overview",
+    pass: rAbout2.text === rAbout1.text && rAbout2.text.includes("354065/81/82"),
+  });
+
+  // 2. Process / step-by-step intent vs generic overview
+  for (const pq of ["process of hotel booking", "how to book a hotel", "visa application process", "steps for work permit"]) {
+    const rp = answerQuestion(pq, behavior, []);
+    const hasSteps = rp.text.includes("1.") && rp.text.includes("2.") && rp.text.includes("3.");
+    semanticChecks.push({
+      name: `Step-by-step process for "${pq}"`,
+      pass: hasSteps && !rp.showContactFallback,
+      detail: hasSteps ? undefined : rp.text.slice(0, 80),
+    });
+  }
+
+  // 3. All-services conversational query lists services, not a single visa item
+  const rSvc = answerQuestion("hey, can you provide me details about services", behavior, []);
+  semanticChecks.push({
+    name: 'All-services phrasing ("hey, can you provide me details about services")',
+    pass: rSvc.text.includes("Tour") && rSvc.text.includes("Trekking") && !rSvc.text.startsWith("**Student Visa"),
+    detail: rSvc.text.slice(0, 80),
+  });
+
+  // 4. Widget self-reference does not fall through to unrelated catalog item
+  const rWidget = answerQuestion("Tell me full details and pricing for Ask THTT AI Assistance", behavior, []);
+  semanticChecks.push({
+    name: "Widget self-query explains THTT Assistance (free) instead of random item",
+    pass: rWidget.text.includes("THTT Assistance") && /free|no charge/i.test(rWidget.text),
+    detail: rWidget.text.slice(0, 80),
+  });
+
+  // 5. Slot-specific extraction accuracy (price, exclusions, visa documents)
+  const rPrice = answerQuestion("how much is Everest Base Camp Trek", behavior, []);
+  semanticChecks.push({
+    name: "Price query returns exact NPR price",
+    pass: rPrice.text.includes("150000") && /pricing|starting price|npr/i.test(rPrice.text),
+    detail: rPrice.text.slice(0, 100),
+  });
+  const rExcl = answerQuestion("what is not included in Everest Base Camp Trek", behavior, []);
+  semanticChecks.push({
+    name: "Exclusion query returns Not Included without dumping itinerary",
+    pass: rExcl.text.includes("Not Included") && !rExcl.text.includes("Day 1:"),
+    detail: rExcl.text.slice(0, 100),
+  });
+
+  // 6. Dirty live-DB resilience (duplicated sentences + Lorem Ipsum hotel)
+  await vectorDb.syncDocuments(
+    [
+      ...vectorDb.getAllDocs(),
+      {
+        id: "wp_qatar_dirty",
+        sourceType: "work_permit",
+        sourceId: "999",
+        category: "Work Permit",
+        title: "Qatar Work Permit & Visa",
+        url: "/service/work-permit",
+        keywords: ["qatar", "work", "permit"],
+        content:
+          "Work permit and travel services for Qatar. If you are already working in Qatar and your labour approval is expiring, you need to renew it legally. If you are already working in Qatar and your labour approval is expiring, you need to renew it legally.",
+        metadata: { price: "NPR 45000", location: "Qatar" },
+        contentHash: "dirty_qatar",
+        updatedAt: Date.now(),
+      },
+      {
+        id: "hotel_lorem_dirty",
+        sourceType: "hotel",
+        sourceId: "998",
+        category: "Hotel Booking",
+        title: "Tenetur sed sed labo, Kathmandu 44600",
+        url: "/service/hotel-booking",
+        keywords: ["hotel", "kathmandu"],
+        content: "Lorem ipsum test hotel",
+        metadata: { price: "NPR 5000", location: "Tenetur sed sed labo, Kathmandu 44600" },
+        contentHash: "dirty_hotel",
+        updatedAt: Date.now(),
+      },
+    ],
+    new Set()
+  );
+
+  const rQatar = answerQuestion("tell me about Qatar Work Permit & Visa", behavior, []);
+  const dupMatches = rQatar.text.match(/If you are already working in Qatar/g) || [];
+  semanticChecks.push({
+    name: "Deduplicates repeated sentences in backend description",
+    pass: dupMatches.length === 1,
+    detail: `Occurrences: ${dupMatches.length} | ${rQatar.text.slice(0, 90)}`,
+  });
+
+  const rHotelOverview = answerQuestion("tell me about hotel booking", behavior, []);
+  semanticChecks.push({
+    name: "Filters Lorem Ipsum placeholder names from service overview",
+    pass: !/tenetur|lorem|ipsum/i.test(rHotelOverview.text),
+    detail: rHotelOverview.text.slice(0, 100),
+  });
+
+  // 7. Side-by-side comparison & "which one is best" follow-up
+  const rTourCount = answerQuestion("how many tour packages are available", behavior, []);
+  const rWhichBest = answerQuestion("among 2 which one is best", behavior, [
+    { id: "c1", role: "user", text: "how many tour packages are available", timestamp: 1 },
+    { id: "c2", ...rTourCount, timestamp: 2 },
+  ]);
+  semanticChecks.push({
+    name: 'Follow-up "among 2 which one is best" compares available tour packages',
+    pass: rWhichBest.text.includes("Side-by-Side Comparison") && rWhichBest.text.includes("Most Budget-Friendly"),
+    detail: rWhichBest.text.slice(0, 100),
+  });
+
+  const rCompareTwo = answerQuestion("compare Everest Base Camp Trek and Mardi Himal Trekking", behavior, []);
+  semanticChecks.push({
+    name: "Explicit 2-package comparison compares EBC and Mardi Himal",
+    pass:
+      rCompareTwo.text.includes("Side-by-Side Comparison") &&
+      rCompareTwo.text.includes("Everest Base Camp Trek") &&
+      rCompareTwo.text.includes("Mardi Himal Trekking"),
+    detail: rCompareTwo.text.slice(0, 100),
+  });
+
+  const semPassed = semanticChecks.filter((c) => c.pass).length;
+  console.log(`\n=== SEMANTIC APPROPRIATENESS TESTS: ${semPassed}/${semanticChecks.length} (${((semPassed / semanticChecks.length) * 100).toFixed(2)}%) ===`);
+  for (const sc of semanticChecks) {
+    console.log(`  [${sc.pass ? "PASS" : "FAIL"}] ${sc.name}${!sc.pass && sc.detail ? ` -> ${sc.detail}` : ""}`);
   }
 }
 

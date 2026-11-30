@@ -125,7 +125,7 @@ function handleContactQuery(q: string): Omit<ChatMessage, "id" | "timestamp"> {
 
 function stripNegatedClauses(q: string): string {
   return q
-    .replace(/\bnot\s+(?:asking\s+)?(?:about\s+)?[a-z0-9_-]+/gi, " ")
+    .replace(/\bnot\s+(?!includ(?:e|ed|ing)\b)(?:asking\s+)?(?:about\s+)?[a-z0-9_-]+/gi, " ")
     .replace(/\binstead\s+of\s+[a-z0-9_-]+/gi, " ")
     .replace(/\bno\s+[a-z0-9_-]+/gi, " ")
     .replace(/\s+/g, " ")
@@ -162,15 +162,17 @@ function extractSubjectTokens(q: string): string[] {
 function isCompanyAboutQuery(q: string): boolean {
   const norm = normalizeText(q);
   const mentionsCompany =
-    /\b(trip himalaya|thtt|about us|about company|your company|who are you|registration|pan|license|credentials)\b/.test(
+    /\b(trip himalaya|thtt|about us|about company|your company|registration|pan|license|credentials)\b/.test(
       norm
     );
   if (!mentionsCompany) return false;
   // Only treat as company-about if no specific package/hotel/vehicle/visa/service item is also mentioned
   const companyAndFiller = new Set([
     "trip", "himalaya", "thtt", "tours", "tour", "travel", "travels", "pvt", "ltd",
-    "about", "us", "company", "your", "who", "are", "you", "what", "is", "the",
-    "tell", "me", "in", "detail", "detailed", "details", "full", "info", "information",
+    "about", "us", "company", "agency", "organization", "website", "your", "our", "what", "is", "are", "the",
+    "can", "could", "would", "may", "please", "provide", "give", "share", "send", "explain", "describe",
+    "tell", "me", "know", "want", "need", "like", "some", "more", "any", "for", "with", "you",
+    "in", "detail", "detailed", "details", "full", "info", "information", "overview", "summary",
     "govt", "government", "registration", "pan", "number", "tourism", "license", "credentials", "of", "and",
   ]);
   const extraTokens = norm.split(" ").filter((w) => w.length > 2 && !companyAndFiller.has(w));
@@ -200,8 +202,11 @@ function isAllServicesQuery(q: string): boolean {
   const nonServiceSubjectWords = words.filter(
     (w) =>
       ![
-        "what", "which", "are", "is", "the", "all", "your", "you", "do", "offer",
-        "provide", "have", "available", "list", "show", "tell", "me", "about",
+        "hi", "hey", "hello", "namaste", "what", "which", "are", "is", "the", "all",
+        "your", "you", "do", "offer", "provide", "give", "share", "have", "available",
+        "list", "show", "tell", "me", "about", "can", "could", "would", "please",
+        "know", "want", "need", "detail", "details", "info", "information", "overview",
+        "summary", "full", "some", "more", "any", "for", "with",
         "service", "services", "thtt", "trip", "himalaya", "website", "in", "on", "of",
       ].includes(w)
   );
@@ -263,21 +268,65 @@ function handleConversationalIntent(q: string): Omit<ChatMessage, "id" | "timest
     };
   }
 
+  if (/^(who are you|who r u|what are you|who is this)$/.test(norm)) {
+    return {
+      role: "assistant",
+      text:
+        `I am **THTT Assistance**, the dedicated AI travel expert for **Trip Himalaya Tours and Travels Pvt. Ltd.**\n\n` +
+        `Think of me as your personal guide on **${OFFICIAL_CONTACT.website}** — I read directly from our live catalog so you get verified prices, itineraries, visa rules, and booking steps in seconds.`,
+      sources: [{ title: "THTT Assistance", category: "AI Travel Expert", url: "/about" }],
+      confidence: 100,
+    };
+  }
+
+  if (/^(why are you|why are u|why r u|why are you here|what is your purpose|why do you exist)$/.test(norm)) {
+    return {
+      role: "assistant",
+      text:
+        `I am here to save your time and help you plan with confidence! Instead of browsing dozens of pages, you can ask me anything in plain English — from trek durations and visa documents to vehicle rates and payment options — and I'll pull the exact verified details from Trip Himalaya's website right away.\n\n` +
+        `If a request needs a custom quote or personal consultation, I can also connect you straight to the right specialist team.`,
+      confidence: 100,
+    };
+  }
+
+  if (/\bwhy\b.*\b(trip himalaya|thtt|choose|book with)\b/.test(norm)) {
+    const whyCompanyFiller = new Set([
+      "why", "should", "i", "we", "you", "choose", "book", "with", "use", "travel",
+      "trip", "himalaya", "thtt", "tours", "travels", "is", "are", "the", "a", "an",
+      "to", "for", "on", "in", "best", "good",
+    ]);
+    const extraWhyTokens = norm.split(" ").filter((w) => w.length > 1 && !whyCompanyFiller.has(w));
+    if (extraWhyTokens.length === 0) {
+      return {
+        role: "assistant",
+        text:
+          `**Why Travel with Trip Himalaya Tours & Travels Pvt. Ltd.?**\n\n` +
+          `• **Government Licensed & Verified:** Govt. Reg **354065/81/82**, PAN **621233773**, Tourism License **4584/082/83**\n` +
+          `• **Complete All-in-One Service:** Tours, Himalayan Trekking, Adventure Activities, Air Tickets, Hotels, Vehicles, Helicopter Charters, Visas, Work Permits & Travel Insurance\n` +
+          `• **Transparent Multi-Currency Pricing & Flexible Payments:** Supports NPR, USD & INR with **eSewa, Khalti, and Pay Later**\n` +
+          `• **Dedicated Kathmandu Support Team:** Airport-area office (${OFFICIAL_CONTACT.address}) and direct WhatsApp support at **${OFFICIAL_CONTACT.phone}**`,
+        sources: [{ title: "About Us — Trip Himalaya", category: "Company Overview", url: "/about" }],
+        confidence: 100,
+      };
+    }
+  }
+
   if (
     /^(what can you do|what do you do|how can you help|help)$/.test(norm) ||
     /\b(yourself|youself|urself|introduce)\b/.test(norm) ||
-    /\babout you\b/.test(norm)
+    /\babout you\b/.test(norm) ||
+    /\b(thtt\s*(ai\s*)?assistance|ask\s+thtt|ai\s+assistance)\b/.test(norm)
   ) {
     return {
       role: "assistant",
       text:
-        `I am **THTT Assistance**, the AI travel assistant for **Trip Himalaya Tours and Travels Pvt. Ltd.** (established October 22, 2024, headquartered at ${OFFICIAL_CONTACT.address}).\n\n` +
-        `I provide accurate, real-time information directly from our website, including:\n` +
-        `• **Tours, Treks & Adventure Packages** (prices, durations, itineraries, highlights, inclusions, policies)\n` +
-        `• **Hotels, Vehicle Rentals, Air Tickets & Helicopter Services**\n` +
-        `• **Visas, Work Permits, Travel Insurance & Documentation**\n` +
-        `• **Booking Steps, Payment Methods (eSewa, Khalti, Pay Later) & Department Contacts**\n\n` +
-        `Our official credentials: Govt. Reg **354065/81/82**, PAN **621233773**, Tourism License **4584/082/83**. Feel free to ask me anything about our packages or services!`,
+        `I'm **THTT Assistance**, Trip Himalaya's free built-in 24/7 AI travel assistant (there is no charge to chat with me!).\n\n` +
+        `**Here is how I can help you right now:**\n` +
+        `• **Tours, Treks & Adventure Packages** — prices, durations, itineraries, highlights, inclusions, and policies\n` +
+        `• **Hotels, Vehicle Rentals, Air Tickets & Helicopter Services** — room rates, vehicle capacities, and charter options\n` +
+        `• **Visas, Work Permits, Travel Insurance & Documentation** — country requirements, fees, and processing times\n` +
+        `• **Booking & Payments** — step-by-step checkout with **eSewa, Khalti, or Pay Later** and direct team contacts\n\n` +
+        `Try asking me a specific question, like *"What is the price of Everest Base Camp Trek?"* or *"Which countries do you process visas for?"*`,
       sources: [{ title: "About Us — Trip Himalaya", category: "Company Overview", url: "/about" }],
       confidence: 100,
     };
@@ -474,6 +523,7 @@ const OVERVIEW_FILLER_WORDS = new Set([
   "website", "site", "here", "any", "some", "more", "all", "best", "top", "popular",
   "featured", "good", "get", "know", "find", "data", "may", "item", "items", "things", "stuff", "kindly", "want", "need", "nepal",
   "overview", "summary", "explain", "describe", "planning", "plan", "trip", "next", "month", "week", "year", "hello", "dear", "sir", "madam",
+  "process", "procedure", "step", "steps", "book", "booking", "apply", "reserve", "reservation",
   "where", "when", "why", "who", "whose", "whom", "often", "soon", "early", "late",
   "safe", "safety", "expensive", "affordable", "comfortable", "comfort", "accessible",
   "difficult", "difficulty", "convenient", "popular", "crowded", "beautiful", "far", "long",
@@ -530,29 +580,65 @@ function matchGeneralServiceOverview(q: string): ServiceOverviewConfig | null {
     }
 
     // Only treat as a specific-item query if any token actually matches a real entity title/location in Vector DB
-    if (cfg.docType) {
-      let docs = vectorDb.getDocsByType(cfg.docType);
-      if (cfg.packageFilter) docs = docs.filter(cfg.packageFilter);
-      if (docs.length > 0) {
-        const hitsRealEntity = docs.some((d) => {
-          const hayTokens = normalizeText(`${d.title} ${d.metadata.location || ""}`)
-            .split(" ")
-            .filter((w) => w.length > 2);
-          return specificTokens.some((st) =>
-            hayTokens.some((ht) => ht === st || (st.length >= 5 && ht.length >= 5 && editDistance(st, ht) <= 2))
-          );
-        });
-        return hitsRealEntity ? null : cfg;
-      }
+    const candidateDocs = vectorDb
+      .getAllDocs()
+      .filter((d) => d.sourceType !== "service" && d.sourceType !== "live_dom" && d.sourceType !== "company_info");
+    if (candidateDocs.length > 0) {
+      const hitsRealEntity = candidateDocs.some((d) => {
+        const hayTokens = normalizeText(`${d.title} ${d.metadata.location || ""}`)
+          .split(" ")
+          .filter((w) => w.length > 2);
+        return specificTokens.some((st) =>
+          hayTokens.some((ht) => ht === st || (st.length >= 5 && ht.length >= 5 && editDistance(st, ht) <= 2))
+        );
+      });
+      return hitsRealEntity ? null : cfg;
     }
   }
   return null;
 }
 
-function formatServiceOverviewSummary(cfg: ServiceOverviewConfig): Omit<ChatMessage, "id" | "timestamp"> {
+function formatServiceOverviewSummary(
+  cfg: ServiceOverviewConfig,
+  query = ""
+): Omit<ChatMessage, "id" | "timestamp"> {
   const allServices = vectorDb.getDocsByType("service");
   const serviceDoc = allServices.find((s) => s.sourceId === cfg.id);
   const team = getTeamInfo(cfg.deptName);
+
+  const normQ = normalizeText(query);
+  if (
+    /\b(process|procedure|step|steps|how to book|how do i book|how can i book|how to apply|apply)\b/.test(
+      normQ
+    )
+  ) {
+    const isVisaOrPermit = cfg.id === "visa-services" || cfg.id === "work-permit" || cfg.id === "documentation";
+    const actionWord = isVisaOrPermit ? "Apply / Submit" : "Book";
+    const stepDetails = isVisaOrPermit
+      ? `**1. Choose Your Destination / Service:** Visit **${cfg.title}** on Trip Himalaya (${cfg.url}) and select the required country or document service.\n` +
+        `**2. Sign In / Register:** Log in to your Trip Himalaya account to start your application.\n` +
+        `**3. Submit Details & Documents:** Fill in the application form and prepare your required documents (passport, photos, financial/employment proof as applicable).\n` +
+        `**4. Pay Online:** Complete the processing fee via **eSewa, Khalti, or Pay Later**.\n` +
+        `**5. Verification & Updates:** Our **${team.name}** (**+977-${team.phone}** | **${team.email}**) reviews your file and guides you through submission.`
+      : `**1. Browse & Select:** Open **${cfg.title}** on Trip Himalaya (${cfg.url}) and pick your preferred option, dates, or package.\n` +
+        `**2. Sign In / Register:** Log in to your Trip Himalaya account (or create one in seconds).\n` +
+        `**3. Fill Booking Details:** Click **Book Now** / **Get Book** and enter your travel dates, guest count, and contact details.\n` +
+        `**4. Choose Payment Method:** Pay securely via **eSewa, Khalti, or Pay Later**.\n` +
+        `**5. Confirmation & Support:** Receive booking confirmation directly, or reach our **${team.name}** at **+977-${team.phone}** (**${team.email}**) for custom requests.`;
+
+    return {
+      role: "assistant",
+      text: `**How to ${actionWord} — ${cfg.title} Process:**\n\n${stepDetails}`,
+      sources: [
+        {
+          title: cfg.title,
+          category: "Booking Process",
+          url: cfg.url,
+        },
+      ],
+      confidence: 98,
+    };
+  }
 
   let docs = cfg.docType ? vectorDb.getDocsByType(cfg.docType) : [];
   if (cfg.packageFilter) {
@@ -569,7 +655,11 @@ function formatServiceOverviewSummary(cfg: ServiceOverviewConfig): Omit<ChatMess
     new Set(
       docs
         .map((d) => d.metadata.location || d.title.replace(/\s*Visa$/i, ""))
-        .filter((v): v is string => Boolean(v && v.trim()))
+        .filter(
+          (v): v is string =>
+            Boolean(v && v.trim()) &&
+            !/\b(lorem|ipsum|tenetur|consectetur|adipiscing|labore|dolore|aliquip)\b/i.test(v)
+        )
     )
   ).slice(0, 5);
 
@@ -815,7 +905,7 @@ function formatDetailedDoc(doc: KnowledgeDocument, query: string): string {
 
   // WH-question targeted extraction (Where, How much/expensive/affordable, How long/soon, How difficult/safe/comfortable, Why/How beautiful/popular)
   if (/\b(where|far|accessible)\b/.test(norm) && doc.metadata.location) {
-    return `**${doc.title} — Location & Accessibility**\n• **Location:** ${doc.metadata.location}\n\n${extractCleanDescription(doc, 2) || `Departures and transfers are arranged from ${OFFICIAL_CONTACT.address}.`}`;
+    return `**${doc.title} — Location & Accessibility**\n• **Location:** ${doc.metadata.location}\n\n${extractCleanDescription(doc, 2, query) || `Departures and transfers are arranged from ${OFFICIAL_CONTACT.address}.`}`;
   }
   if (/\b(how much|expensive|affordable|price|cost|budget)\b/.test(norm) && doc.metadata.price) {
     const tiers = Array.isArray(doc.metadata.pricingTiers) ? (doc.metadata.pricingTiers as string[]) : [];
@@ -828,7 +918,7 @@ function formatDetailedDoc(doc: KnowledgeDocument, query: string): string {
     return `**${doc.title} — Duration & Schedule**\n${doc.metadata.duration ? `• **Duration / Processing Time:** ${doc.metadata.duration}` : ""}${itinPreview}`;
   }
   if (/\b(safe|safety|difficult|difficulty|comfortable|comfort|convenient|popular|crowded|beautiful|why)\b/.test(norm)) {
-    const desc = extractCleanDescription(doc, 4);
+    const desc = extractCleanDescription(doc, 4, query);
     const hls = Array.isArray(doc.metadata.highlights) ? (doc.metadata.highlights as string[]) : [];
     const hlBlock = hls.length > 0 ? `\n\n**Highlights:**\n${hls.slice(0, 4).map((h) => `• ${h}`).join("\n")}` : "";
     if (desc || hlBlock) {
@@ -837,7 +927,7 @@ function formatDetailedDoc(doc: KnowledgeDocument, query: string): string {
   }
 
   // Full detailed description (merge live_dom content for that URL if API summary is brief)
-  const cleanDesc = extractCleanDescription(doc, 6);
+  const cleanDesc = extractCleanDescription(doc, 6, query);
   if (cleanDesc) {
     lines.push(cleanDesc);
   }
@@ -878,7 +968,7 @@ function isFollowUpQuery(q: string): boolean {
 
   const hasPronounRef = /\b(it|its|this|that|them|those|they|their|ones|same|above)\b/.test(norm);
   const hasFollowUpIntent =
-    /(detail|elaborate|explain|full|more|overview|not\s+includ|includ|inlcud|exclud|exlcud|highlight|heighlight|highligt|hilight|itinerar|itenar|itener|roadmap|schedule|price|cost|duration|days|book|faq|polic|tier|pricing|fee|requirement|document)/.test(
+    /(detail|elaborate|explain|full|more|overview|not\s+includ|includ|inclusion|inlcud|exclud|exclusion|exlcud|highlight|heighlight|highligt|hilight|itinerar|itenar|itener|roadmap|schedule|price|cost|duration|days|book|faq|polic|tier|pricing|fee|requirement|document)/.test(
       norm
     );
 
@@ -929,27 +1019,69 @@ function fixTextSpacing(text: string): string {
     .trim();
 }
 
-function extractCleanDescription(doc: KnowledgeDocument, maxSentences = 3): string {
+function rankExtractiveSentences(sentences: string[], maxSentences: number, query?: string): string {
+  if (!query || sentences.length <= maxSentences) {
+    return sentences.slice(0, maxSentences).join(" ");
+  }
+  const qTokens = normalizeText(query)
+    .split(" ")
+    .filter((w) => w.length > 2 && !GENERIC_ASPECT_WORDS.has(w));
+  if (qTokens.length === 0) {
+    return sentences.slice(0, maxSentences).join(" ");
+  }
+
+  const scored = sentences.map((sentence, idx) => {
+    const normSent = normalizeText(sentence);
+    let hits = 0;
+    for (const qt of qTokens) {
+      if (normSent.includes(qt)) hits++;
+    }
+    return { sentence, idx, hits };
+  });
+
+  const maxHits = Math.max(...scored.map((s) => s.hits));
+  if (maxHits === 0) {
+    return sentences.slice(0, maxSentences).join(" ");
+  }
+
+  const picked = scored
+    .sort((a, b) => (b.hits !== a.hits ? b.hits - a.hits : a.idx - b.idx))
+    .slice(0, maxSentences)
+    .sort((a, b) => a.idx - b.idx)
+    .map((s) => s.sentence);
+
+  return picked.join(" ");
+}
+
+function extractCleanDescription(doc: KnowledgeDocument, maxSentences = 3, query?: string): string {
   let desc = doc.content || "";
   if (desc.toLowerCase().startsWith(doc.title.toLowerCase())) {
     desc = desc.slice(doc.title.length).replace(/^[.\s:-]+/, "");
   }
 
-  // Remove structured sections already formatted separately
+  // Remove structured sections already formatted separately & deduplicate repeated sentences
+  const seenSentences = new Set<string>();
   const apiSentences = fixTextSpacing(desc)
     .split(/(?<=[.!?])\s+/)
     .map((s) => s.trim())
-    .filter(
-      (s) =>
-        s.length > 15 &&
-        !/^(Category|Location|Duration|Starting Price|Price|Type|Seats|Fee|Processing Time|Highlights|Itinerary|Inclusions|Exclusions|Pricing Tiers|Policies|FAQs|Required Documents):/i.test(
+    .filter((s) => {
+      if (
+        s.length <= 15 ||
+        /^(Category|Location|Duration|Starting Price|Price|Type|Seats|Fee|Processing Time|Highlights|Itinerary|Inclusions|Exclusions|Pricing Tiers|Policies|FAQs|Required Documents):/i.test(
           s
         )
-    );
+      ) {
+        return false;
+      }
+      const key = s.toLowerCase();
+      if (seenSentences.has(key)) return false;
+      seenSentences.add(key);
+      return true;
+    });
 
   // Prefer clean API description when available; only fall back to live_dom if API description is empty
   if (apiSentences.length > 0) {
-    return apiSentences.slice(0, maxSentences).join(" ");
+    return rankExtractiveSentences(apiSentences, maxSentences, query);
   }
 
   const liveDomDoc = vectorDb
@@ -1005,18 +1137,18 @@ function formatDocSummary(doc: KnowledgeDocument): string {
   const followUpPrompt =
     doc.sourceType === "visa" || doc.sourceType === "work_permit" || doc.sourceType === "document"
       ? pickVariant(doc.id, [
-          `Would you like me to share the **required documents, processing steps, or how to apply**?`,
-          `If you'd like, I can also share the **document checklist, fee tiers, or team contact details** for this.`,
-        ])
+        `Would you like me to share the **required documents, processing steps, or how to apply**?`,
+        `If you'd like, I can also share the **document checklist, fee tiers, or team contact details** for this.`,
+      ])
       : doc.sourceType === "hotel" || doc.sourceType === "vehicle" || doc.sourceType === "insurance"
         ? pickVariant(doc.id, [
-            `Would you like to know the **pricing details, inclusions, policies, or how to book**?`,
-            `Let me know if you'd like to check **availability, policies, or booking steps** for this option.`,
-          ])
+          `Would you like to know the **pricing details, inclusions, policies, or how to book**?`,
+          `Let me know if you'd like to check **availability, policies, or booking steps** for this option.`,
+        ])
         : pickVariant(doc.id, [
-            `Would you like to see the **day-by-day itinerary, what's included, policies, or how to book**?`,
-            `If you're planning this trip, I can also share the **full itinerary, highlights, inclusions, or booking steps** — just ask!`,
-          ]);
+          `Would you like to see the **day-by-day itinerary, what's included, policies, or how to book**?`,
+          `If you're planning this trip, I can also share the **full itinerary, highlights, inclusions, or booking steps** — just ask!`,
+        ]);
 
   sections.push(followUpPrompt);
 
@@ -1101,7 +1233,213 @@ export function answerQuestion(
     };
   }
 
-  // 2. Handle "what are the services?" / "all services" queries
+  // Check if user directly named a numbered item like "hotel 1", "hotel 2", "1", "2"
+  const numRefMatch = normalizeText(trimmed).match(/^(?:hotel\s*)?#?([1-9]\d?)\b|\b(?:hotel)\s*#?([1-9]\d?)\b/);
+  if (numRefMatch) {
+    const pickedNum = numRefMatch[1] || numRefMatch[2];
+    const numberedDoc = vectorDb
+      .getAllDocs()
+      .find((d) => new RegExp(`#${pickedNum}\\b|\\b${pickedNum}$`, "i").test(d.title) && (normalizeText(trimmed).includes("hotel") ? d.sourceType === "hotel" : true));
+    if (numberedDoc) {
+      return {
+        role: "assistant",
+        text: formatDetailedDoc(numberedDoc, trimmed),
+        sources: [
+          {
+            title: numberedDoc.title,
+            category: numberedDoc.category,
+            url: numberedDoc.url,
+            price: numberedDoc.metadata.price,
+            duration: numberedDoc.metadata.duration,
+          },
+        ],
+        leadDepartment: inferDepartmentFromQuery(trimmed, numberedDoc),
+        leadContext: `Inquiry about ${numberedDoc.title}`,
+        confidence: 95,
+      };
+    }
+  }
+
+function parseNumericValue(raw: unknown): number | null {
+  if (!raw) return null;
+  const num = Number(String(raw).replace(/[^0-9.]/g, ""));
+  return Number.isFinite(num) && num > 0 ? num : null;
+}
+
+function handleComparisonOrBestQuery(
+  query: string,
+  contextDoc: KnowledgeDocument | null,
+  chatHistory: ChatMessage[]
+): Omit<ChatMessage, "id" | "timestamp"> | null {
+  const norm = normalizeText(query);
+  const isCompare = /\b(compare|comparison|difference|differences|versus|vs)\b/.test(norm);
+  const isBestPick =
+    /\b(which\s+(?:one|package|tour|trek|hotel|vehicle|visa|option|service)\s+is\s+(?:best|better|cheaper|cheapest|affordable|shortest|longest|recommended))\b/.test(
+      norm
+    ) ||
+    (/\b(among|between|out of)\b/.test(norm) && /\b(best|better|recommend|choose|pick)\b/.test(norm));
+
+  if (!isCompare && !isBestPick) return null;
+
+  const docsToCompare: KnowledgeDocument[] = [];
+  const addDoc = (d: KnowledgeDocument | undefined | null) => {
+    if (!d || d.sourceType === "live_dom") return;
+    if (!docsToCompare.some((existing) => existing.id === d.id)) {
+      docsToCompare.push(d);
+    }
+  };
+
+  // 1. Check if query explicitly names 2+ items/services separated by "and" / "vs" / "or"
+  if (/\b(and|vs|versus|or)\b/.test(norm)) {
+    const cleaned = norm
+      .replace(/^(compare|comparison of|difference between|which is better|which is best|between)\s+/i, "")
+      .trim();
+    const parts = cleaned
+      .split(/\b(?:and|vs|versus|or)\b/)
+      .map((p) => p.trim())
+      .filter((p) => p.length >= 3);
+    if (parts.length >= 2) {
+      for (const part of parts.slice(0, 4)) {
+        const partHits = vectorDb.search(part, 3);
+        const preferred = partHits.find((h) => h.doc.sourceType !== "live_dom" && h.score >= 0.25);
+        addDoc(preferred?.doc);
+      }
+    }
+  }
+
+  // 2. If fewer than 2 explicit items matched, resolve from chatHistory / contextDoc / service category
+  if (docsToCompare.length < 2) {
+    let matchedCfg =
+      SERVICE_OVERVIEW_CONFIGS.find((c) => c.matchRegex.test(norm)) ||
+      (contextDoc?.sourceType === "service"
+        ? SERVICE_OVERVIEW_CONFIGS.find((c) => c.id === contextDoc.sourceId || c.url === contextDoc.url)
+        : undefined);
+
+    if (!matchedCfg) {
+      for (let i = chatHistory.length - 1; i >= 0 && !matchedCfg; i--) {
+        const msg = chatHistory[i];
+        if (msg.role === "assistant" && msg.sources) {
+          for (const src of msg.sources) {
+            matchedCfg = SERVICE_OVERVIEW_CONFIGS.find(
+              (c) => c.url === src.url || c.title === src.title
+            );
+            if (matchedCfg) break;
+          }
+        }
+      }
+    }
+
+    if (matchedCfg?.docType) {
+      let items = vectorDb.getDocsByType(matchedCfg.docType);
+      if (matchedCfg.packageFilter) items = items.filter(matchedCfg.packageFilter);
+      items.slice(0, 5).forEach(addDoc);
+    }
+  }
+
+  if (docsToCompare.length < 2) {
+    // Check last assistant message sources if it listed multiple items
+    for (let i = chatHistory.length - 1; i >= 0; i--) {
+      const msg = chatHistory[i];
+      if (msg.role === "assistant" && msg.sources && msg.sources.length >= 2) {
+        for (const src of msg.sources.slice(0, 5)) {
+          const found = vectorDb.getAllDocs().find((d) => d.title === src.title && d.sourceType !== "live_dom");
+          addDoc(found);
+        }
+        if (docsToCompare.length >= 2) break;
+      }
+    }
+  }
+
+  if (docsToCompare.length < 2) return null;
+
+  const lines = docsToCompare.slice(0, 5).map((d) => {
+    const meta = [
+      d.metadata.price ? `Price: ${d.metadata.price}` : "",
+      d.metadata.duration ? `Duration: ${d.metadata.duration}` : "",
+      d.metadata.location ? `Location: ${d.metadata.location}` : "",
+    ]
+      .filter(Boolean)
+      .join(" | ");
+    const hl = Array.isArray(d.metadata.highlights) && d.metadata.highlights.length > 0
+      ? ` — Highlights: ${(d.metadata.highlights as string[]).slice(0, 2).join(", ")}`
+      : "";
+    return `• **${d.title}**${meta ? ` (${meta})` : ""}${hl}`;
+  });
+
+  // Objective comparison insights strictly from available metadata
+  const insights: string[] = [];
+  const withPrices = docsToCompare
+    .map((d) => ({ doc: d, val: parseNumericValue(d.metadata.price) }))
+    .filter((x): x is { doc: KnowledgeDocument; val: number } => x.val !== null);
+  if (withPrices.length >= 2) {
+    withPrices.sort((a, b) => a.val - b.val);
+    if (withPrices[0].val !== withPrices[withPrices.length - 1].val) {
+      insights.push(
+        `• **Most Budget-Friendly:** **${withPrices[0].doc.title}** (${withPrices[0].doc.metadata.price})`
+      );
+      insights.push(
+        `• **More Comprehensive / Premium:** **${withPrices[withPrices.length - 1].doc.title}** (${withPrices[withPrices.length - 1].doc.metadata.price})`
+      );
+    }
+  }
+
+  const withDurations = docsToCompare
+    .map((d) => ({ doc: d, val: parseNumericValue(d.metadata.duration) }))
+    .filter((x): x is { doc: KnowledgeDocument; val: number } => x.val !== null);
+  if (withDurations.length >= 2) {
+    withDurations.sort((a, b) => a.val - b.val);
+    if (withDurations[0].val !== withDurations[withDurations.length - 1].val) {
+      insights.push(
+        `• **Shortest / Quickest Option:** **${withDurations[0].doc.title}** (${withDurations[0].doc.metadata.duration})`
+      );
+    }
+  }
+
+  const insightBlock =
+    insights.length > 0
+      ? `\n\n**Quick Comparison Summary:**\n${insights.join("\n")}`
+      : "";
+
+  return {
+    role: "assistant",
+    text:
+      `**Side-by-Side Comparison (${docsToCompare.length} Options):**\n\n` +
+      `${lines.join("\n")}` +
+      `${insightBlock}\n\n` +
+      `Which one fits your **budget, travel dates, or interests** best? Ask me by name for the full itinerary and inclusions!`,
+    sources: docsToCompare.slice(0, 5).map((d) => ({
+      title: d.title,
+      category: d.category,
+      url: d.url,
+      price: d.metadata.price,
+      duration: d.metadata.duration,
+    })),
+    confidence: 95,
+  };
+}
+
+  // 1b. Handle comparison & "which one is best" queries across packages/services
+  const comparisonReply = handleComparisonOrBestQuery(trimmed, contextDoc, chatHistory);
+  if (comparisonReply) {
+    return comparisonReply;
+  }
+
+  // 2. Handle "what are the services?" / "all services" / "international services" queries
+  if (/\binternational\s+services?\b/i.test(trimmed)) {
+    return {
+      role: "assistant",
+      text:
+        `**Trip Himalaya — International Services:**\n\n` +
+        `• **International Visa Services & Processing** — tourist, student, visit & business visas\n` +
+        `• **Foreign Work Permit & Employment Visa Services** — overseas work permits & documentation\n` +
+        `• **International Air Ticketing** — worldwide flight bookings with competitive fares\n` +
+        `• **International Tours & Holiday Packages** — Dubai, Thailand, Bali, Singapore, Europe & more\n` +
+        `• **Travel Insurance & Legal Documentation** — international travel coverage, attestation & NOC\n\n` +
+        `Ask me about any of these (for example, *"visa services"* or *"work permit"*) for requirements, fees, and booking steps.`,
+      sources: [{ title: "All Services — Trip Himalaya", category: "Website Services", url: "/services" }],
+      confidence: 100,
+    };
+  }
   if (isAllServicesQuery(trimmed)) {
     return handleAllServicesQuery();
   }
@@ -1119,7 +1457,7 @@ export function answerQuestion(
   // 5. Handle general overview queries for any website service in 2-3 concise paragraphs
   const matchedService = matchGeneralServiceOverview(trimmed);
   if (matchedService) {
-    return formatServiceOverviewSummary(matchedService);
+    return formatServiceOverviewSummary(matchedService, trimmed);
   }
 
   // 6. Vague travel-planning questions -> ask a helpful travel-consultant clarifying question

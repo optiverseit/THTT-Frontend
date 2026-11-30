@@ -311,25 +311,29 @@ class WebsiteCrawler {
   /** Ensures at least Phase-1 list data has populated the Vector DB before answering */
   async ensureReady(): Promise<void> {
     if (vectorDb.getDocsByType("package").length > 0) return;
-    if (this.activePhase1Promise) {
+    try {
+      if (this.activePhase1Promise) {
+        await Promise.race([
+          this.activePhase1Promise.catch(() => undefined),
+          new Promise((resolve) => setTimeout(resolve, 3500)),
+        ]);
+        return;
+      }
+      if (this.activeSyncPromise) {
+        await Promise.race([
+          this.activeSyncPromise.catch(() => undefined),
+          new Promise((resolve) => setTimeout(resolve, 3500)),
+        ]);
+        return;
+      }
+      const p = this.syncNow(false).catch(() => this.getStatus());
       await Promise.race([
-        this.activePhase1Promise,
-        new Promise((resolve) => setTimeout(resolve, 6000)),
+        (this.activePhase1Promise || p).catch(() => undefined),
+        new Promise((resolve) => setTimeout(resolve, 3500)),
       ]);
-      return;
+    } catch {
+      // Never block answering on transient crawler errors
     }
-    if (this.activeSyncPromise) {
-      await Promise.race([
-        this.activeSyncPromise,
-        new Promise((resolve) => setTimeout(resolve, 6000)),
-      ]);
-      return;
-    }
-    const p = this.syncNow(false);
-    await Promise.race([
-      this.activePhase1Promise || p,
-      new Promise((resolve) => setTimeout(resolve, 6000)),
-    ]);
   }
 
   startAutoSync(): void {

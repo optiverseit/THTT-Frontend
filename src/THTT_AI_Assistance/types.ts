@@ -87,6 +87,9 @@ export interface UserBehaviorProfile {
   hasVisitedOtherPages: boolean;
   visitorType: VisitorType;
   primaryInterest: string;
+  clickedTopics?: string[];
+  searchQueries?: string[];
+  visitorSeed?: number;
   lastUpdated: number;
 }
 

@@ -3,14 +3,19 @@ import { useLocation, useNavigate } from "react-router-dom";
 import {
   X,
   Send,
-  RefreshCw,
   Trash2,
   ExternalLink,
   Mail,
   Phone,
   Loader2,
 } from "lucide-react";
-import { getBehaviorProfile, getSuggestedQuestions, recordPageVisit } from "./behaviorTracker";
+import {
+  getBehaviorProfile,
+  getSuggestedQuestions,
+  recordPageVisit,
+  recordUserClick,
+  recordUserSearch,
+} from "./behaviorTracker";
 import { answerQuestion } from "./expertEngine";
 import type { ChatMessage, SyncStatus, UserBehaviorProfile } from "./types";
 import { websiteCrawler } from "./websiteCrawler";
@@ -94,6 +99,57 @@ const THTTAIAssistance: React.FC = () => {
     };
   }, [location.pathname]);
 
+  // Track user clicks & searches across the website for behavior-based suggestions
+  useEffect(() => {
+    const isInsideWidget = (target: EventTarget | null): boolean => {
+      if (!(target instanceof Element)) return false;
+      return Boolean(target.closest('[data-thtt-ai-widget="true"]'));
+    };
+
+    const handleGlobalClick = (e: MouseEvent) => {
+      if (isInsideWidget(e.target) || !(e.target instanceof Element)) return;
+      const actionable = e.target.closest("a, button, [role='button'], [data-ai-topic], article, .cursor-pointer");
+      if (!actionable) return;
+      const heading = actionable.querySelector("h1, h2, h3, h4")?.textContent;
+      const rawLabel =
+        actionable.getAttribute("data-ai-topic") ||
+        actionable.getAttribute("aria-label") ||
+        heading ||
+        actionable.textContent ||
+        "";
+      const clean = rawLabel.replace(/\s+/g, " ").trim();
+      if (clean.length >= 3 && clean.length <= 70) {
+        setBehavior(recordUserClick(clean));
+      }
+    };
+
+    let searchTimer: number | null = null;
+    const handleGlobalInput = (e: Event) => {
+      if (isInsideWidget(e.target) || !(e.target instanceof HTMLInputElement)) return;
+      const inputEl = e.target;
+      const isSearchField =
+        inputEl.type === "search" ||
+        /search|find|destination|country|package|where/i.test(
+          `${inputEl.name} ${inputEl.id} ${inputEl.placeholder}`
+        );
+      if (!isSearchField) return;
+      const val = inputEl.value.trim();
+      if (val.length < 3) return;
+      if (searchTimer !== null) window.clearTimeout(searchTimer);
+      searchTimer = window.setTimeout(() => {
+        setBehavior(recordUserSearch(val));
+      }, 650);
+    };
+
+    document.addEventListener("click", handleGlobalClick, true);
+    document.addEventListener("input", handleGlobalInput, true);
+    return () => {
+      document.removeEventListener("click", handleGlobalClick, true);
+      document.removeEventListener("input", handleGlobalInput, true);
+      if (searchTimer !== null) window.clearTimeout(searchTimer);
+    };
+  }, []);
+
   // Persist individual user's chat history in sessionStorage
   useEffect(() => {
     try {
@@ -110,9 +166,10 @@ const THTTAIAssistance: React.FC = () => {
     }
   }, [messages, isAnswering, isOpen]);
 
-  // Focus input when popup opens
+  // Focus input when popup opens & refresh behavior profile
   useEffect(() => {
     if (isOpen) {
+      setBehavior(getBehaviorProfile());
       window.setTimeout(() => inputRef.current?.focus(), 120);
     }
   }, [isOpen]);
@@ -138,22 +195,39 @@ const THTTAIAssistance: React.FC = () => {
     const historySnapshot = [...messages, userMsg];
     replyTimerRef.current = window.setTimeout(() => {
       void (async () => {
-        await websiteCrawler.ensureReady();
-        const replyData = answerQuestion(query, behavior, historySnapshot);
-        const botMsg: ChatMessage = {
-          id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
-          ...replyData,
-          timestamp: Date.now(),
-        };
-        setMessages((prev) => [...prev, botMsg]);
-        setIsAnswering(false);
-        replyTimerRef.current = null;
+        try {
+          await Promise.race([
+            websiteCrawler.ensureReady(),
+            new Promise((resolve) => window.setTimeout(resolve, 2500)),
+          ]);
+          const replyData = answerQuestion(query, behavior, historySnapshot);
+          const botMsg: ChatMessage = {
+            id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            ...replyData,
+            timestamp: Date.now(),
+          };
+          setMessages((prev) => [...prev, botMsg]);
+        } catch {
+          setMessages((prev) => [
+            ...prev,
+            {
+              id: `a_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+              role: "assistant",
+              text: "I ran into a temporary issue while checking the latest data. Please try asking again, or contact us at **+977-9851420882** / **triphimalayatt@gmail.com**.",
+              showContactFallback: true,
+              timestamp: Date.now(),
+            },
+          ]);
+        } finally {
+          setIsAnswering(false);
+          replyTimerRef.current = null;
+        }
       })();
     }, delayMs);
   };
 
   return (
-    <div className="print:hidden">
+    <div className="print:hidden" data-thtt-ai-widget="true">
       {/* ── POPUP ASK BAR / EXPERT ASSISTANT WINDOW ── */}
       {isOpen && (
         <div
@@ -168,18 +242,6 @@ const THTTAIAssistance: React.FC = () => {
             </div>
 
             <div className="flex items-center gap-1">
-              <button
-                type="button"
-                onClick={() => void websiteCrawler.syncNow(true)}
-                title="Check website for updates now"
-                className="p-1.5 rounded-lg hover:bg-white/15 transition cursor-pointer"
-                aria-label="Sync website knowledge"
-              >
-                <RefreshCw
-                  size={15}
-                  className={syncStatus.isSyncing ? "animate-spin" : ""}
-                />
-              </button>
               {messages.length > 0 && (
                 <button
                   type="button"
@@ -320,7 +382,7 @@ const THTTAIAssistance: React.FC = () => {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="Ask about tours, treks, prices, visas..."
+              placeholder="Ask for any information..."
               className="flex-1 text-xs bg-gray-100 focus:bg-white border border-transparent focus:border-[#E11D48] rounded-xl px-3 py-2.5 text-gray-800 placeholder-gray-400 outline-none transition"
             />
             <button

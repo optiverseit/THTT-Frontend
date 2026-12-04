@@ -23,13 +23,13 @@ export function getEnv(key: string, defaultValue = ""): string {
 }
 
 export function getApiBaseUrl(): string {
-  // 1. In local development (localhost / private network), use Render API
-  if (isLocalEnvironment()) {
-    const localMetaVal = (import.meta.env as unknown as Record<string, string | undefined>)?.[
+  // 1. In local development or Vercel deployments, use Render backend (Supabase DB)
+  if (isLocalEnvironment() || isVercelEnvironment()) {
+    const nonLiveMetaVal = (import.meta.env as unknown as Record<string, string | undefined>)?.[
       "VITE_BASE_URL"
     ];
-    if (localMetaVal) {
-      return localMetaVal;
+    if (nonLiveMetaVal && !nonLiveMetaVal.includes("triphimalaya.com.np")) {
+      return nonLiveMetaVal;
     }
     return "https://thtt-backend.onrender.com/api";
   }
@@ -52,7 +52,7 @@ export function getApiBaseUrl(): string {
     return metaVal;
   }
 
-  // 4. Reliable live production backend for Vercel and Live deployments
+  // 4. Reliable live production backend for THTT Live deployments
   return "https://thtt-backend.triphimalaya.com.np/api";
 }
 
@@ -67,6 +67,14 @@ export function getGoogleClientId(): string {
     getEnv("VITE_GOOGLE_CLIENT_ID") ||
     "178127958696-vk4jhq3sh9jk8ki3h92c7q832qtemlb5.apps.googleusercontent.com"
   );
+}
+
+export function isVercelEnvironment(): boolean {
+  if (typeof window !== "undefined") {
+    const host = window.location.hostname.toLowerCase();
+    return host === "vercel.app" || host.endsWith(".vercel.app");
+  }
+  return false;
 }
 
 /**

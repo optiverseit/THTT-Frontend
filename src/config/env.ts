@@ -32,7 +32,8 @@ export function getApiBaseUrl(): string {
       host === "0.0.0.0" ||
       host.startsWith("192.168.")
     ) {
-      return "https://thtt-backend.onrender.com/api";
+      // return "https://thtt-backend.onrender.com/api";
+      return "http://127.0.0.1:8000/api"
     }
   }
 

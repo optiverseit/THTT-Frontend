@@ -32,7 +32,7 @@ const servicesList: ServiceItem[] = [
   { id: "5", name: "HOTEL BOOKING", slug: "/service/hotel-booking", icon: Bed },
   { id: "6", name: "VISA SERVICES", slug: "/service/visa-services", icon: Shield },
   { id: "7", name: "TRAVEL INSURANCE", slug: "/service/travel-insurance", icon: Heart },
-  { id: "8", name: "VEHICLE RENTAL", slug: "/service/vehicle-rental", icon: Car },
+  { id: "8", name: "VEHICLE SERVICE", slug: "/service/vehicle_service_rental", icon: Car },
   { id: "9", name: "HELI SERVICES", slug: "/service/heli-services", icon: Wind },
   { id: "10", name: "ONLINE SHRAM", slug: "/work-permit", icon: FileText },
   { id: "11", name: "DOCUMENTATION", slug: "/documentation", icon: FileCheck },

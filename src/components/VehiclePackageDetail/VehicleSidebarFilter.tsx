@@ -20,6 +20,10 @@ export interface VehicleSidebarFilterProps {
   step?: number;
   selectedTripType?: string;
   setSelectedTripType?: React.Dispatch<React.SetStateAction<string>>;
+  serviceMode?: "vehicle-rental" | "regular-route";
+  vehicleClassOptions?: string[];
+  selectedVehicleClasses?: string[];
+  setSelectedVehicleClasses?: React.Dispatch<React.SetStateAction<string[]>>;
 }
 
 const VehicleSidebarFilter: React.FC<VehicleSidebarFilterProps> = ({
@@ -37,6 +41,10 @@ const VehicleSidebarFilter: React.FC<VehicleSidebarFilterProps> = ({
   step = 500,
   selectedTripType = "",
   setSelectedTripType,
+  serviceMode,
+  vehicleClassOptions,
+  selectedVehicleClasses = [],
+  setSelectedVehicleClasses,
 }) => {
   const { selectedCurrency, nprPerOneDollar, nprPerOneINR } = useGlobalCurrency();
   const ratings = [5, 4, 3, 2, 1];
@@ -48,7 +56,7 @@ const VehicleSidebarFilter: React.FC<VehicleSidebarFilterProps> = ({
   const currentPriceRange = priceRange;
 
   const keywords =
-    customKeywords && customKeywords.length > 0
+    customKeywords !== undefined
       ? customKeywords
       : [
           "4X4",
@@ -66,11 +74,22 @@ const VehicleSidebarFilter: React.FC<VehicleSidebarFilterProps> = ({
           "PETROL",
         ];
 
-  const tripOptions = [
-    { label: "One Way", value: "one-way" },
-    { label: "Round Trip", value: "round-trip" },
-    { label: "Private", value: "private" },
-  ];
+  const classKeywords =
+    vehicleClassOptions && vehicleClassOptions.length > 0
+      ? vehicleClassOptions
+      : ["Economic", "Comfort", "Luxury"];
+
+  const tripOptions =
+    serviceMode === "regular-route"
+      ? [
+          { label: "One Way", value: "one-way" },
+          { label: "Round Trip", value: "round-trip" },
+        ]
+      : [
+          { label: "One Way", value: "one-way" },
+          { label: "Round Trip", value: "round-trip" },
+          { label: "Private", value: "private" },
+        ];
 
   const clearAllFilters = () => {
     setSelectedRating(0);
@@ -78,11 +97,13 @@ const VehicleSidebarFilter: React.FC<VehicleSidebarFilterProps> = ({
     setPriceRange(sliderMax);
     if (setSelectedBadges) setSelectedBadges([]);
     if (setSelectedTripType) setSelectedTripType("");
+    if (setSelectedVehicleClasses) setSelectedVehicleClasses([]);
   };
 
   const activeFilterCount =
     (selectedRating > 0 ? 1 : 0) +
     selectedKeywords.length +
+    selectedVehicleClasses.length +
     (selectedBadges?.length || 0) +
     (selectedTripType ? 1 : 0) +
     (currentPriceRange < sliderMax ? 1 : 0);
@@ -169,71 +190,107 @@ const VehicleSidebarFilter: React.FC<VehicleSidebarFilterProps> = ({
         </div>
       </div>
 
-      {/* 3. KEYWORDS */}
-      <div className="pt-4">
-        <label className="text-[10px] font-black text-[#200B3B] tracking-widest uppercase flex items-center gap-1.5 mb-3">
-          <Tag size={12} className="text-[#E91E63]" />
-          <span>KEYWORDS</span>
-        </label>
-        <div className="flex flex-wrap gap-1.5">
-          {keywords.map((kw) => {
-            const isSelected = selectedKeywords.includes(kw.toLowerCase());
-            return (
-              <button
-                key={kw}
-                type="button"
-                onClick={() =>
-                  setSelectedKeywords((prev) =>
-                    isSelected
-                      ? prev.filter((k) => k !== kw.toLowerCase())
-                      : [...prev, kw.toLowerCase()]
-                  )
-                }
-                className={`px-3 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase transition-colors cursor-pointer border ${
-                  isSelected
-                    ? "bg-[#E91E63] text-white border-[#E91E63]"
-                    : "bg-gray-50 text-gray-500 border-gray-100 hover:bg-gray-100"
-                }`}
-              >
-                {kw}
-              </button>
-            );
-          })}
-        </div>
-      </div>
-
-      {/* 4. TRIP TYPE */}
-      {setSelectedTripType && (
-        <div className="pt-4 border-t border-gray-100 mt-5">
+      {/* 3. KEYWORDS (hidden when no vehicle types are available) */}
+      {keywords.length > 0 && (
+        <div className="pt-4">
           <label className="text-[10px] font-black text-[#200B3B] tracking-widest uppercase flex items-center gap-1.5 mb-3">
-            <Navigation size={12} className="text-[#E91E63]" />
-            <span>TRIP</span>
+            <Tag size={12} className="text-[#E91E63]" />
+            <span>KEYWORDS</span>
           </label>
-          <div className="flex flex-col gap-1.5">
-            {tripOptions.map(({ label, value }) => {
-              const isSelected = selectedTripType === value;
+          <div className="flex flex-wrap gap-1.5">
+            {keywords.map((kw) => {
+              const isSelected = selectedKeywords.includes(kw.toLowerCase());
               return (
                 <button
-                  key={value}
+                  key={kw}
                   type="button"
                   onClick={() =>
-                    setSelectedTripType(isSelected ? "" : value)
+                    setSelectedKeywords((prev) =>
+                      isSelected
+                        ? prev.filter((k) => k !== kw.toLowerCase())
+                        : [...prev, kw.toLowerCase()]
+                    )
                   }
-                  className={`w-full flex items-center justify-between px-3.5 py-2 rounded-full transition-all text-xs font-bold cursor-pointer border ${
+                  className={`px-3 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase transition-colors cursor-pointer border ${
                     isSelected
-                      ? "bg-[#E91E63] text-white border-[#E91E63] shadow-sm"
+                      ? "bg-[#E91E63] text-white border-[#E91E63]"
                       : "bg-gray-50 text-gray-500 border-gray-100 hover:bg-gray-100"
                   }`}
                 >
-                  <span>{label}</span>
-                  {isSelected && (
-                    <span className="w-2 h-2 rounded-full bg-white opacity-80 inline-block" />
-                  )}
+                  {kw}
                 </button>
               );
             })}
           </div>
         </div>
+      )}
+
+      {/* 4. VEHICLE CLASS (for Vehicle Rental, in keyword format) OR TRIP TYPE (for Regular Route) */}
+      {serviceMode === "vehicle-rental" && setSelectedVehicleClasses ? (
+        <div className="pt-4 border-t border-gray-100 mt-5">
+          <label className="text-[10px] font-black text-[#200B3B] tracking-widest uppercase flex items-center gap-1.5 mb-3">
+            <Tag size={12} className="text-[#E91E63]" />
+            <span>VEHICLE CLASS</span>
+          </label>
+          <div className="flex flex-wrap gap-1.5">
+            {classKeywords.map((cls) => {
+              const isSelected = selectedVehicleClasses.includes(cls.toLowerCase());
+              return (
+                <button
+                  key={cls}
+                  type="button"
+                  onClick={() =>
+                    setSelectedVehicleClasses((prev) =>
+                      isSelected
+                        ? prev.filter((c) => c !== cls.toLowerCase())
+                        : [...prev, cls.toLowerCase()]
+                    )
+                  }
+                  className={`px-3 py-1 rounded-md text-[10px] font-bold tracking-wider uppercase transition-colors cursor-pointer border ${
+                    isSelected
+                      ? "bg-[#E91E63] text-white border-[#E91E63]"
+                      : "bg-gray-50 text-gray-500 border-gray-100 hover:bg-gray-100"
+                  }`}
+                >
+                  {cls}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        setSelectedTripType && (
+          <div className="pt-4 border-t border-gray-100 mt-5">
+            <label className="text-[10px] font-black text-[#200B3B] tracking-widest uppercase flex items-center gap-1.5 mb-3">
+              <Navigation size={12} className="text-[#E91E63]" />
+              <span>TRIP</span>
+            </label>
+            <div className="flex flex-col gap-1.5">
+              {tripOptions.map(({ label, value }) => {
+                const isSelected = selectedTripType === value;
+                return (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() =>
+                      setSelectedTripType(isSelected ? "" : value)
+                    }
+                    className={`w-full flex items-center justify-between px-3.5 py-2 rounded-full transition-all text-xs font-bold cursor-pointer border ${
+                      isSelected
+                        ? "bg-[#E91E63] text-white border-[#E91E63] shadow-sm"
+                        : "bg-gray-50 text-gray-500 border-gray-100 hover:bg-gray-100"
+                    }`}
+                  >
+                    <span>{label}</span>
+                    {isSelected && (
+                      <span className="w-2 h-2 rounded-full bg-white opacity-80 inline-block" />
+                    )}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )
       )}
 
       {/* 5. HIGHLIGHTS / BADGE FILTER */}

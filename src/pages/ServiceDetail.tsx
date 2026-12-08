@@ -49,7 +49,7 @@ import VehicleRentalDetailContent, {
   VehicleFilterCriteria,
   AVAILABLE_VEHICLE_ROUTES,
 } from "../components/Service/VehicleRentalDetailContent";
-import { getAllVehicles, getPackagesByCategory, getHotels, getVisaCategories, getInsurancePlans } from "../api/BackendApi";
+import { getVehiclesByServiceMode, getPackagesByCategory, getHotels, getVisaCategories, getInsurancePlans } from "../api/BackendApi";
 import HeliServicesDetailContent from "../components/Service/HeliServicesDetailContent";
 import VisaServicesDetailContent, { VisaFilterCriteria } from "../components/Service/VisaServicesDetailContent";
 import { SEO } from "../components/reusable";
@@ -71,10 +71,19 @@ const ServiceDetail: React.FC = () => {
     return <Navigate to="/documentation" replace />;
   }
 
+  const normalizedSlug = slug?.toLowerCase();
+  const isRegularRouteSlug =
+    normalizedSlug === "vehicle_service_regular_route" ||
+    normalizedSlug === "vehilce_service_regular_route";
+  const isVehicleServiceSlug =
+    normalizedSlug === "vehicle-rental" ||
+    normalizedSlug === "vehicle_service_rental" ||
+    isRegularRouteSlug;
+
   // Find the service by slug or by id
   const service = services.find(
     (s) =>
-      s.slug.toLowerCase() === slug?.toLowerCase() ||
+      s.slug.toLowerCase() === normalizedSlug ||
       s.id === slug ||
       (slug === "activities" && s.slug === "activities") ||
       (slug === "tours" && s.slug === "tours") ||
@@ -83,7 +92,7 @@ const ServiceDetail: React.FC = () => {
       (slug === "hotel-booking" && s.slug === "hotel-booking") ||
       (slug === "visa-services" && s.slug === "visa-services") ||
       (slug === "travel-insurance" && s.slug === "travel-insurance") ||
-      (slug === "vehicle-rental" && s.slug === "vehicle-rental") ||
+      (isVehicleServiceSlug && s.slug === "vehicle-rental") ||
       (slug === "heli-services" && s.slug === "heli-services")
   );
 
@@ -142,6 +151,24 @@ const ServiceDetail: React.FC = () => {
   const isHotelBooking = service.slug === "hotel-booking";
   const isTravelInsurance = service.slug === "travel-insurance";
   const isVehicleRental = service.slug === "vehicle-rental";
+  const [vehicleServiceTab, setVehicleServiceTab] = useState<"vehicle-rental" | "regular-route">(
+    isRegularRouteSlug ? "regular-route" : "vehicle-rental"
+  );
+
+  useEffect(() => {
+    setVehicleServiceTab(isRegularRouteSlug ? "regular-route" : "vehicle-rental");
+    setAppliedVehicleFilter(null);
+    setVehicleFrom("");
+    setVehicleTo("");
+    setVehicleDepartureDate("");
+    setVehicleReturnDate("");
+    setVehiclePassengers("1");
+    setVehicleType("");
+    setVehiclePassengerType("");
+    if (isRegularRouteSlug) {
+      setVehicleTripType((prev) => (prev === "Private" ? "One Way" : prev));
+    }
+  }, [isRegularRouteSlug]);
   const isHeliServices = service.slug === "heli-services";
   const isHeliTourDetailPage = isHeliServices && Boolean(tourId || searchParams.get("tour"));
   const isVisaServices = service.slug === "visa-services" || service.slug === "visa";
@@ -490,6 +517,7 @@ const ServiceDetail: React.FC = () => {
   const [dynamicFromLocations, setDynamicFromLocations] = useState<string[]>([]);
   const [dynamicToLocations, setDynamicToLocations] = useState<string[]>([]);
   const [dynamicVehicleTypes, setDynamicVehicleTypes] = useState<string[]>([]);
+  const [dynamicVehicleClasses, setDynamicVehicleClasses] = useState<string[]>([]);
 
   // Case-insensitive deduplication & Title-Case normalization
   const dedupeLocationsCaseInsensitive = (items: string[]): string[] => {
@@ -515,12 +543,12 @@ const ServiceDetail: React.FC = () => {
     if (!isVehicleRental) return;
     const fetchDynamicVehicleData = async () => {
       try {
-        const response = await getAllVehicles();
-        const vehicleData = response.data?.data?.data ?? response.data?.data ?? response.data ?? [];
+        const vehicleData = await getVehiclesByServiceMode(vehicleServiceTab);
         if (Array.isArray(vehicleData) && vehicleData.length > 0) {
           const rawFromList: string[] = [];
           const rawToList: string[] = [];
-          const typeSet = new Set<string>();
+          const typeMap = new Map<string, string>();
+          const classMap = new Map<string, string>();
 
           vehicleData.forEach((v: any) => {
             const f = v.from_location || v.fromLocation || v.location;
@@ -528,6 +556,17 @@ const ServiceDetail: React.FC = () => {
 
             const t = v.destination || v.to_location || v.toLocation;
             if (t && typeof t === "string") rawToList.push(t);
+
+            // Extract from rental_route_vehicles according to active vehicleServiceTab
+            if (Array.isArray(v.rental_route_vehicles)) {
+              v.rental_route_vehicles.forEach((rrv: any) => {
+                const source = vehicleServiceTab === "regular-route" ? rrv?.route : rrv?.rental;
+                if (source) {
+                  if (source.from_location) rawFromList.push(String(source.from_location).trim());
+                  if (source.to_location) rawToList.push(String(source.to_location).trim());
+                }
+              });
+            }
 
             let routesArr = v.routes;
             if (typeof routesArr === "string") {
@@ -549,19 +588,34 @@ const ServiceDetail: React.FC = () => {
             }
 
             const vt = v.vehicle_type || v.vehicleType || v.type || v.category;
-            if (vt && typeof vt === "string") {
-              typeSet.add(vt.trim());
+            if (vt && typeof vt === "string" && vt.trim()) {
+              const vtClean = vt.trim();
+              const vtKey = vtClean.toLowerCase();
+              if (!typeMap.has(vtKey)) {
+                typeMap.set(vtKey, vtClean);
+              }
+            }
+
+            const vc = v.vehicle_class || v.vehicleClass || v.class;
+            if (vc && typeof vc === "string" && vc.trim()) {
+              const vcClean = vc.trim();
+              const vcKey = vcClean.toLowerCase();
+              if (!classMap.has(vcKey)) {
+                classMap.set(vcKey, vcClean);
+              }
             }
           });
 
           setDynamicFromLocations(dedupeLocationsCaseInsensitive(rawFromList));
           setDynamicToLocations(dedupeLocationsCaseInsensitive(rawToList));
 
-          const standardKeywords = ["sedan", "suv", "hiace", "bus", "coaster", "van", "4wd"];
-          const customOnly = Array.from(typeSet).filter(
-            (typeName) => !standardKeywords.some((k) => typeName.toLowerCase().includes(k))
-          );
-          setDynamicVehicleTypes(customOnly);
+          setDynamicVehicleTypes(Array.from(typeMap.values()));
+          setDynamicVehicleClasses(Array.from(classMap.values()));
+        } else {
+          setDynamicFromLocations([]);
+          setDynamicToLocations([]);
+          setDynamicVehicleTypes([]);
+          setDynamicVehicleClasses([]);
         }
       } catch (err) {
         console.error("Failed to load dynamic vehicle search options:", err);
@@ -569,7 +623,7 @@ const ServiceDetail: React.FC = () => {
     };
 
     fetchDynamicVehicleData();
-  }, [isVehicleRental]);
+  }, [isVehicleRental, vehicleServiceTab]);
 
   // Fetch tour suggestions pool for autocomplete
   useEffect(() => {
@@ -906,7 +960,11 @@ const ServiceDetail: React.FC = () => {
     if (isHotelBooking) return "LUXURY RESORTS & VERIFIED HOTEL STAYS";
     if (isVisaServices) return "EMBASSY VERIFIED VISA COUNSELING & FILING";
     if (isTravelInsurance) return "HIGH-ALTITUDE MEDICAL & EMERGENCY COVERAGE";
-    if (isVehicleRental) return "CHAUFFEUR DRIVEN PRIVATE & TOURIST FLEET";
+    if (isVehicleRental) {
+      return vehicleServiceTab === "regular-route"
+        ? "DAILY SCHEDULED BUS & VAN TICKETING"
+        : "PRIVATE & TOURIST VEHICLES WITH DRIVER";
+    }
     if (isHeliServices) return "VIP EVEREST & HIMALAYAN HELI TOURS";
     return "PREMIUM TRAVEL & CONCIERGE SERVICES";
   };
@@ -1589,7 +1647,10 @@ const ServiceDetail: React.FC = () => {
 
           {/* ── Floating tab bar attached flush to left edge ── */}
           <div className="relative inline-flex items-center p-1 bg-white rounded-tl-2xl sm:rounded-tl-3xl rounded-tr-xl sm:rounded-tr-2xl border-t border-l border-gray-100 gap-1 z-10 -mb-px">
-            {(["One Way", "Round Trip", "Private"] as const).map((type) => (
+            {(vehicleServiceTab === "regular-route"
+              ? (["One Way", "Round Trip"] as const)
+              : (["One Way", "Round Trip", "Private"] as const)
+            ).map((type) => (
               <button
                 key={type}
                 type="button"
@@ -1812,24 +1873,43 @@ const ServiceDetail: React.FC = () => {
                 </div>
               )}
 
-              {/* VEHICLE TYPE */}
+              {/* VEHICLE CLASS (Vehicle Rental) / VEHICLE TYPE (Regular Route) */}
               <div className="flex items-center gap-2.5 flex-1 px-4 py-3">
                 <Car size={16} className="text-pink-500 flex-shrink-0" />
                 <div className="flex flex-col w-full">
-                  <label className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">VEHICLE TYPE</label>
+                  <label className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">
+                    {vehicleServiceTab === "vehicle-rental" ? "VEHICLE CLASS" : "VEHICLE TYPE"}
+                  </label>
                   <select
                     value={vehicleType}
                     onChange={(e) => setVehicleType(e.target.value)}
                     className="text-xs font-medium text-gray-700 bg-transparent focus:outline-none py-0.5 cursor-pointer"
                   >
-                    <option value="">Any Vehicle</option>
-                    <option value="sedan">Sedan / Car (4 Seat)</option>
-                    <option value="suv">4WD SUV / Scorpio (7 Seat)</option>
-                    <option value="hiace">Toyota HiAce (14 Seat)</option>
-                    <option value="bus">Tourist Coaster Bus (22 Seat)</option>
-                    {dynamicVehicleTypes.map((t) => (
-                      <option key={t} value={t.toLowerCase()}>{t}</option>
-                    ))}
+                    {vehicleServiceTab === "vehicle-rental" ? (
+                      <>
+                        <option value="">Any Class – Show All</option>
+                        {(dynamicVehicleClasses.length > 0
+                          ? dynamicVehicleClasses
+                          : ["Economic", "Comfort", "Luxury"]
+                        ).map((cls) => (
+                          <option key={cls} value={cls.toLowerCase()}>
+                            {cls}
+                          </option>
+                        ))}
+                      </>
+                    ) : (
+                      <>
+                        <option value="">Any Vehicle</option>
+                        {(dynamicVehicleTypes.length > 0
+                          ? dynamicVehicleTypes
+                          : ["Sedan", "4WD SUV", "HiAce", "Bus"]
+                        ).map((t) => (
+                          <option key={t} value={t.toLowerCase()}>
+                            {t}
+                          </option>
+                        ))}
+                      </>
+                    )}
                   </select>
                 </div>
               </div>
@@ -2327,21 +2407,90 @@ const ServiceDetail: React.FC = () => {
                 alt={service.name}
                 overlayGradient="bg-gradient-to-b from-[#2D1347]/90 via-[#2D1347]/65 to-[#2D1347]/45"
               />
+              {/* Left-edge Vehicle Service quick tabs */}
+              <div className="hidden md:flex flex-col items-start gap-2.5 absolute left-0 top-16 z-20">
+                {[
+                  { id: "vehicle-rental" as const, label: "Vehicle Rental", icon: Car, route: "/service/vehicle_service_rental" },
+                  { id: "regular-route" as const, label: "Regular Route Vehicles", icon: MapPin, route: "/service/vehicle_service_regular_route" },
+                ].map((tab) => {
+                  const TabIcon = tab.icon;
+                  const isActive = vehicleServiceTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => {
+                        setVehicleServiceTab(tab.id);
+                        navigate(tab.route);
+                      }}
+                      className={`flex items-center gap-2 pl-4 pr-5 py-2.5 rounded-r-full border border-l-0 text-xs font-bold tracking-wide transition-all duration-200 cursor-pointer shadow-lg ${
+                        isActive
+                          ? "bg-[#E91E63] border-[#E91E63] text-white hover:bg-[#d81b60]"
+                          : "bg-white border-white text-[#2D1347] hover:bg-white/95"
+                      }`}
+                    >
+                      <TabIcon size={14} className="flex-shrink-0" />
+                      <span className="whitespace-nowrap">{tab.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
               <div className="relative z-10 text-center px-4 max-w-5xl w-full mx-auto flex flex-col items-center">
+                <div className="flex md:hidden items-center justify-center gap-2 mb-3">
+                  {[
+                    { id: "vehicle-rental" as const, label: "Vehicle Rental", icon: Car, route: "/service/vehicle_service_rental" },
+                    { id: "regular-route" as const, label: "Regular Route Vehicles", icon: MapPin, route: "/service/vehicle_service_regular_route" },
+                  ].map((tab) => {
+                    const TabIcon = tab.icon;
+                    const isActive = vehicleServiceTab === tab.id;
+                    return (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => {
+                          setVehicleServiceTab(tab.id);
+                          navigate(tab.route);
+                        }}
+                        className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border text-[11px] font-bold transition-all duration-200 cursor-pointer shadow-md ${
+                          isActive
+                            ? "bg-[#E91E63] border-[#E91E63] text-white hover:bg-[#d81b60]"
+                            : "bg-white border-white text-[#2D1347] hover:bg-white/95"
+                        }`}
+                      >
+                        <TabIcon size={12} className="flex-shrink-0" />
+                        <span className="whitespace-nowrap">{tab.label}</span>
+                      </button>
+                    );
+                  })}
+                </div>
                 <div className="flex flex-col items-center mt-2 sm:mt-1.5">
                   <span className="inline-block bg-[#E91E63] text-white text-[10px] sm:text-xs font-black px-4 py-1.5 rounded-full uppercase tracking-[0.25em] mb-2 sm:mb-3 shadow-lg">{getBannerHeading()}</span>
-                  <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-white mb-3 tracking-tight drop-shadow-2xl">{service.name}</h1>
+                  <h1 className="text-3xl sm:text-5xl md:text-6xl font-black text-white mb-3 tracking-tight drop-shadow-2xl">
+                    {vehicleServiceTab === "regular-route" ? "Regular Route Vehicles" : service.name}
+                  </h1>
                   <div className="h-1 sm:h-1.5 w-16 sm:w-20 bg-[#E91E63] mx-auto rounded-full mb-2 sm:mb-2.5 shadow-md" />
                 </div>
                 <div className="w-full max-w-4xl my-5 sm:my-6 relative z-30">{renderFloatingSearchBar()}</div>
-                {service.shortDesc && <p className="text-white/90 text-[10px] sm:text-[13px] font-medium max-w-xs sm:max-w-xl mx-auto leading-snug sm:leading-relaxed italic drop-shadow-xs px-2 sm:px-4 my-1 sm:my-1.5">"{service.shortDesc}"</p>}
+                {(vehicleServiceTab === "regular-route" || service.shortDesc) && (
+                  <p className="text-white/90 text-[10px] sm:text-[13px] font-medium max-w-xs sm:max-w-xl mx-auto leading-snug sm:leading-relaxed italic drop-shadow-xs px-2 sm:px-4 my-1 sm:my-1.5">
+                    "{vehicleServiceTab === "regular-route" ? "Book your seat on fixed-route buses, HiAces, and coaches across Nepal." : service.shortDesc}"
+                  </p>
+                )}
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-2 sm:gap-2.5 w-full max-w-[725px] mx-auto mt-2.5 sm:mt-3">
-                  {[
-                    { icon: Car, label: "50+ Fleet Vehicles", desc: "4x4 SUVs, Sedans & Vans" },
-                    { icon: ShieldCheck, label: "Chauffeur Included", desc: "Mountain-Licensed Drivers" },
-                    { icon: Fuel, label: "All-Inclusive Pricing", desc: "Fuel, Tolls & Parking Covered" },
-                    { icon: Zap, label: "24/7 Rapid Replacement", desc: "Zero Downtime Guarantee" },
-                  ].map((stat, idx) => { const Icon = stat.icon; return (
+                  {(vehicleServiceTab === "regular-route"
+                    ? [
+                        { icon: MapPin, label: "Daily Fixed Routes", desc: "Kathmandu, Pokhara & More" },
+                        { icon: Clock, label: "On-Time Departures", desc: "Morning, Day & Night Shifts" },
+                        { icon: Users, label: "Instant Seat Selection", desc: "Reserve Your Preferred Seat" },
+                        { icon: ShieldCheck, label: "Verified Operators", desc: "AC, Sofa & Tourist Coaches" },
+                      ]
+                    : [
+                        { icon: Car, label: "50+ Fleet Vehicles", desc: "4x4 SUVs, Sedans & Vans" },
+                        { icon: ShieldCheck, label: "Chauffeur Included", desc: "Mountain-Licensed Drivers" },
+                        { icon: Fuel, label: "All-Inclusive Pricing", desc: "Fuel, Tolls & Parking Covered" },
+                        { icon: Zap, label: "24/7 Rapid Replacement", desc: "Zero Downtime Guarantee" },
+                      ]
+                  ).map((stat, idx) => { const Icon = stat.icon; return (
                     <div key={idx} className="bg-white/70 backdrop-blur-lg py-2 px-2.5 rounded-xl border border-white/60 shadow-xs hover:shadow-sm hover:bg-white/85 hover:border-[#E91E63]/40 hover:-translate-y-0.5 transition-all duration-200 cursor-default flex flex-row items-center gap-2 group min-w-0">
                       <div className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 border text-[#E91E63] bg-pink-50/80 border-[#E91E63]/25 group-hover:scale-105 transition-transform"><Icon size={14} /></div>
                       <div className="flex flex-col text-left min-w-0"><h4 className="font-bold text-[#2D1347] text-[10px] sm:text-[11px] leading-tight group-hover:text-[#E91E63] transition-colors break-words">{stat.label}</h4><p className="text-[#2D1347]/70 text-[8.5px] sm:text-[9.5px] mt-0.5 font-medium leading-tight break-words">{stat.desc}</p></div>
@@ -2506,6 +2655,7 @@ const ServiceDetail: React.FC = () => {
               />
             ) : isVehicleRental ? (
               <VehicleRentalDetailContent
+                serviceMode={vehicleServiceTab}
                 filter={appliedVehicleFilter}
                 onClearFilter={() => {
                   setAppliedVehicleFilter(null);

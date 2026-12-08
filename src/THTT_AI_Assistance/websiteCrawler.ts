@@ -38,8 +38,8 @@ import { getPackageUrl } from "../utils/slugUtils";
 import type { KnowledgeDocument, SourceType, SyncStatus } from "./types";
 import { hashContent, vectorDb } from "./vectorDb";
 
-const AUTO_SYNC_INTERVAL_MS = 300_000; // Check website every 5 minutes for inserts/updates/deletes
-const VISIBILITY_SYNC_COOLDOWN_MS = 120_000; // Minimum 2 minutes between tab-focus syncs
+const AUTO_SYNC_INTERVAL_MS = 3_600_000; // Check website every 1 hour for inserts/updates/deletes
+const VISIBILITY_SYNC_COOLDOWN_MS = 3_600_000; // Minimum 1 hour between tab-focus / reload syncs
 
 function stripHtml(raw: unknown): string {
   if (!raw) return "";
@@ -253,7 +253,85 @@ function buildStaticWebsiteDocs(): KnowledgeDocument[] {
 /**
  * Crawls all live website APIs in parallel and syncs changes to the Vector DB.
  */
+const extractVehicleCrawlerInfo = (v: any) => {
+  const rrvList: any[] = Array.isArray(v?.rental_route_vehicles) ? v.rental_route_vehicles : [];
+  const activeRentals = rrvList
+    .filter((r) => r?.rental && (!r.status || r.status === "ACTIVE") && (!r.rental.status || r.rental.status === "ACTIVE"))
+    .map((r) => r.rental);
+  const activeRoutes = rrvList
+    .filter((r) => r?.route && (!r.status || r.status === "ACTIVE") && (!r.route.status || r.route.status === "ACTIVE"));
+
+  const isRegularRoute = activeRoutes.length > 0 && activeRentals.length === 0;
+
+  // Resolve price from top-level, rental, route, or seats[]
+  const candidatePrices: number[] = [];
+  const topPrice = Number(String(v?.price_per_day || v?.price || 0).replace(/[^0-9.]/g, ""));
+  if (!Number.isNaN(topPrice) && topPrice > 0) candidatePrices.push(topPrice);
+
+  activeRentals.forEach((rental) => {
+    const p = Number(String(rental?.price || 0).replace(/[^0-9.]/g, ""));
+    if (!Number.isNaN(p) && p > 0) candidatePrices.push(p);
+  });
+
+  activeRoutes.forEach((rrv) => {
+    const rp = Number(String(rrv?.route?.price ?? rrv?.price ?? 0).replace(/[^0-9.]/g, ""));
+    if (!Number.isNaN(rp) && rp > 0) candidatePrices.push(rp);
+    if (Array.isArray(rrv?.seats)) {
+      rrv.seats.forEach((s: any) => {
+        const sp = Number(String(s?.price || 0).replace(/[^0-9.]/g, ""));
+        if (!Number.isNaN(sp) && sp > 0) candidatePrices.push(sp);
+      });
+    }
+  });
+
+  const minPrice = candidatePrices.length > 0 ? Math.min(...candidatePrices) : 0;
+  const priceStr =
+    minPrice > 0
+      ? `NPR ${minPrice.toLocaleString("en-US")}${isRegularRoute ? " / person" : " / day"}`
+      : "On Request";
+
+  const routeLabels = [
+    ...activeRentals.map((r) => `${r.from_location || ""} to ${r.to_location || ""}`.trim()),
+    ...activeRoutes.map((rrv) => `${rrv.route?.from_location || ""} to ${rrv.route?.to_location || ""}`.trim()),
+  ].filter((lbl) => lbl && lbl !== "to");
+
+  const scheduleLabels = activeRoutes
+    .map((rrv) =>
+      rrv.route?.start_time && rrv.route?.end_time
+        ? `${rrv.route.start_time} - ${rrv.route.end_time}`
+        : ""
+    )
+    .filter(Boolean);
+
+  const dateLabels = [
+    ...activeRentals.map((r) =>
+      r.available_from && r.available_to ? `${r.available_from} to ${r.available_to}` : ""
+    ),
+    ...activeRoutes.map((rrv) =>
+      rrv.route?.available_from && rrv.route?.available_to
+        ? `${rrv.route.available_from} to ${rrv.route.available_to}`
+        : ""
+    ),
+  ].filter(Boolean);
+
+  return {
+    isRegularRoute,
+    priceStr,
+    category: isRegularRoute ? "Regular Route Vehicle" : "Vehicle Rental",
+    url: isRegularRoute ? "/service/vehicle_service_regular_route" : "/service/vehicle_service_rental",
+    routeText: routeLabels.length > 0 ? `Routes: ${routeLabels.join(", ")}.` : "",
+    scheduleText: scheduleLabels.length > 0 ? `Schedule: ${scheduleLabels.join(", ")}.` : "",
+    datesText: dateLabels.length > 0 ? `Available Dates: ${dateLabels.join(", ")}.` : "",
+    luggageText:
+      v?.bags_per_person || v?.max_luggage_kg
+        ? `Luggage: ${v.bags_per_person ? `${v.bags_per_person} bags/person` : ""}${v.bags_per_person && v.max_luggage_kg ? ", " : ""}${v.max_luggage_kg ? `max ${parseFloat(String(v.max_luggage_kg))} kg` : ""}.`
+        : "",
+  };
+};
+
 class WebsiteCrawler {
+  // Paused by user request: set to true when background API crawling should run automatically.
+  private readonly autoCrawlEnabled = false;
   private isSyncing = false;
   private activeSyncPromise: Promise<SyncStatus> | null = null;
   private activePhase1Promise: Promise<void> | null = null;
@@ -300,16 +378,27 @@ class WebsiteCrawler {
       totalDocs: stats.totalDocs,
       lastSyncAt: cached.lastSyncAt,
     });
-    // Skip immediate crawl if cache is fresh (< 2 min old) to avoid redundant server load on page reloads
-    const isCacheFresh = cached.count > 12 && cached.lastSyncAt && Date.now() - cached.lastSyncAt < VISIBILITY_SYNC_COOLDOWN_MS;
-    if (!isCacheFresh) {
-      void this.syncNow(false);
+    if (this.autoCrawlEnabled) {
+      const cachedVehicles = vectorDb.getDocsByType("vehicle");
+      const hasStaleVehicleCache = cachedVehicles.some(
+        (doc) => doc.url?.startsWith("/vehicles/") || doc.metadata?.price === "On Request"
+      );
+      // Skip immediate crawl if cache is fresh (< 2 min old) and vehicle docs are up to date
+      const isCacheFresh =
+        !hasStaleVehicleCache &&
+        cached.count > 12 &&
+        cached.lastSyncAt &&
+        Date.now() - cached.lastSyncAt < VISIBILITY_SYNC_COOLDOWN_MS;
+      if (!isCacheFresh) {
+        void this.syncNow(hasStaleVehicleCache);
+      }
+      this.startAutoSync();
     }
-    this.startAutoSync();
   }
 
   /** Ensures at least Phase-1 list data has populated the Vector DB before answering */
   async ensureReady(): Promise<void> {
+    if (!this.autoCrawlEnabled) return;
     if (vectorDb.getDocsByType("package").length > 0) return;
     try {
       if (this.activePhase1Promise) {
@@ -337,7 +426,7 @@ class WebsiteCrawler {
   }
 
   startAutoSync(): void {
-    if (this.timerId !== null || typeof window === "undefined") return;
+    if (!this.autoCrawlEnabled || this.timerId !== null || typeof window === "undefined") return;
     this.timerId = window.setInterval(() => {
       void this.syncNow(false);
     }, AUTO_SYNC_INTERVAL_MS);
@@ -556,23 +645,48 @@ class WebsiteCrawler {
         phase1Sources.add("vehicle");
         for (const v of extractRecords(vehiclesRes.value)) {
           if (!v?.id) continue;
+          const vInfo = extractVehicleCrawlerInfo(v);
           const cachedDoc = existingDocsMap.get(`vehicle:${v.id}`);
-          if (cachedDoc && !forceFullDetails) {
+          if (
+            cachedDoc &&
+            !forceFullDetails &&
+            cachedDoc.metadata?.price === vInfo.priceStr &&
+            cachedDoc.category === vInfo.category &&
+            cachedDoc.url === vInfo.url
+          ) {
             phase1Docs.push(cachedDoc);
             continue;
           }
-          const priceStr = v.price_per_day || v.price ? `NPR ${v.price_per_day || v.price}` : "On Request";
           phase1Docs.push(
             makeDoc({
               id: `vehicle:${v.id}`,
               sourceType: "vehicle",
               sourceId: String(v.id),
               title: v.name || v.title || v.vehicle_type || `Vehicle #${v.id}`,
-              category: "Vehicle Rental",
-              url: `/vehicles/${v.id}`,
-              content: [v.name || v.title, stripHtml(v.description), `Price: ${priceStr}.`].filter(Boolean).join(" "),
-              keywords: ["vehicle", "rental", v.name || "", v.vehicle_type || ""].filter(Boolean),
-              metadata: { price: priceStr, department: "Vehicle Rental Team" },
+              category: vInfo.category,
+              url: vInfo.url,
+              content: [
+                v.name || v.title,
+                stripHtml(v.description),
+                `Type: ${v.vehicle_type || v.type || "Vehicle"}.`,
+                v.fuel_type ? `Fuel: ${v.fuel_type}.` : "",
+                v.capacity ? `Total Seats: ${v.capacity}.` : "",
+                vInfo.routeText,
+                vInfo.scheduleText,
+                vInfo.datesText,
+                vInfo.luggageText,
+                `Price: ${vInfo.priceStr}.`,
+              ]
+                .filter(Boolean)
+                .join(" "),
+              keywords: [
+                "vehicle",
+                vInfo.isRegularRoute ? "regular route" : "rental",
+                v.name || "",
+                v.vehicle_type || "",
+                v.fuel_type || "",
+              ].filter(Boolean),
+              metadata: { price: vInfo.priceStr, department: "Vehicle Rental Team" },
             })
           );
         }
@@ -851,16 +965,21 @@ class WebsiteCrawler {
         succeededSources.add("vehicle");
         const baseVehicles = extractRecords(vehiclesRes.value).filter((v: any) => Boolean(v?.id));
         const vehicleDetails = await Promise.allSettled(
-          baseVehicles.map((v: any) =>
-            v.description ? Promise.resolve({ data: { data: v } }) : getVehicleById(v.id)
-          )
+          baseVehicles.map((v: any) => {
+            const hasRouteWithoutSeats =
+              Array.isArray(v.rental_route_vehicles) &&
+              v.rental_route_vehicles.some((r: any) => r?.route && !Array.isArray(r.seats));
+            return v.description && !hasRouteWithoutSeats
+              ? Promise.resolve({ data: { data: v } })
+              : getVehicleById(v.id);
+          })
         );
         for (let i = 0; i < baseVehicles.length; i++) {
           const base = baseVehicles[i];
           const res = vehicleDetails[i];
           const detail = res.status === "fulfilled" ? res.value?.data?.data ?? res.value?.data ?? base : base;
           const v = { ...base, ...detail };
-          const priceStr = v.price_per_day || v.price ? `NPR ${v.price_per_day || v.price}` : "On Request";
+          const vInfo = extractVehicleCrawlerInfo(v);
           const desc = stripHtml(v.description || v.overview || v.features);
           fetchedDocs.push(
             makeDoc({
@@ -868,20 +987,31 @@ class WebsiteCrawler {
               sourceType: "vehicle",
               sourceId: String(v.id),
               title: v.name || v.title || v.vehicle_type || `Vehicle #${v.id}`,
-              category: "Vehicle Rental",
-              url: `/vehicles/${v.id}`,
+              category: vInfo.category,
+              url: vInfo.url,
               content: [
                 v.name || v.title,
                 desc,
                 `Type: ${v.vehicle_type || v.type || "Vehicle"}.`,
+                v.fuel_type ? `Fuel: ${v.fuel_type}.` : "",
                 `Seats: ${v.seats || v.capacity || "N/A"}.`,
-                `Price: ${priceStr}.`,
+                vInfo.routeText,
+                vInfo.scheduleText,
+                vInfo.datesText,
+                vInfo.luggageText,
+                `Price: ${vInfo.priceStr}.`,
               ]
                 .filter(Boolean)
                 .join(" "),
-              keywords: ["vehicle", "rental", v.name || "", v.vehicle_type || ""],
+              keywords: [
+                "vehicle",
+                vInfo.isRegularRoute ? "regular route" : "rental",
+                v.name || "",
+                v.vehicle_type || "",
+                v.fuel_type || "",
+              ].filter(Boolean),
               metadata: {
-                price: priceStr,
+                price: vInfo.priceStr,
                 department: "Vehicle Rental Team",
               },
             })

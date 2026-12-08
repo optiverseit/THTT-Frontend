@@ -108,7 +108,7 @@ const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
       {/* ── Mobile backdrop — shown when sidebar drawer is open ── */}
       {mobileOpen && (
         <div
-          className="fixed inset-0 bg-black/50 z-[55] md:hidden"
+          className="fixed inset-0 bg-black/50 z-[40] md:hidden"
           onClick={onMobileClose}
           aria-hidden="true"
         />
@@ -125,9 +125,9 @@ const DashboardSidebar: React.FC<DashboardSidebarProps> = ({
         className={[
           /* Full-height from top-0: background covers left column of all 3 header tiers */
           "fixed top-0 left-0 h-screen w-[190px] md:w-[220px] lg:w-[240px]",
-          /* Mobile: z-[60] > backdrop z-[55] so sidebar is always above the backdrop.
+          /* Mobile: z-[45] > backdrop z-[40] and < sticky header z-50 so header + logo stay visible on top.
              md+: z-[30] < sticky header z-50 → header + logo render ON TOP of sidebar */
-          mobileOpen ? "z-[60]" : "z-[30] md:z-[30]",
+          mobileOpen ? "z-[45] md:z-[30]" : "z-[30]",
           /* Dark purple gradient matching the project NavBar palette */
           "bg-gradient-to-b from-[#2D1347] via-[#26103c] to-[#1A0B2E]",
           "border-r border-white/10 flex flex-col overflow-hidden",

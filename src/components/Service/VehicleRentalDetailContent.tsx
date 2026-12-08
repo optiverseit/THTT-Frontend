@@ -19,7 +19,13 @@ import { isSessionValid, clearAuthSession } from "../../utils/sessionManager";
 import { formatDescription, stripDescription } from "../../utils/formatDescription";
 
 // Change this path only if your API file is located somewhere else
-import { getAllVehicles } from "../../api/BackendApi";
+import {
+  getVehiclesByServiceMode,
+  prefetchVehicleDetails,
+  getCachedVehicleDetail,
+  type BackendVehicleRecord,
+  type VehicleServiceMode,
+} from "../../api/BackendApi";
 
 import {
   ShieldCheck,
@@ -110,16 +116,29 @@ interface BackendVehicle {
   available_seats?: number | string;
   bags_per_person?: number | string;
   luggage_weight_max?: string;
+  max_luggage_kg?: number | string | null;
   no_of_days?: number | string;
   routes?: VehicleRoute[];
   fromLocations?: string[];
   toLocations?: string[];
+  rental_route_vehicles?: any[];
 }
 
 export interface VehicleRoute {
   from: string;
   to: string;
   price?: number | string;
+  tripType?: string;
+  availableFrom?: string;
+  availableTo?: string;
+  startTime?: string;
+  endTime?: string;
+  totalSeatsCount?: number;
+  availableSeatsCount?: number;
+  totalCapacity?: number;
+  rentalId?: number;
+  routeId?: number;
+  rentalRouteVehicleId?: number;
 }
 
 // ============================================================
@@ -143,177 +162,15 @@ export interface VehicleFilterCriteria {
 }
 
 export interface VehicleRentalDetailContentProps {
+  serviceMode?: VehicleServiceMode;
   filter?: VehicleFilterCriteria | null;
   onClearFilter?: () => void;
 }
 
 
-// Hide mock/fallback data in production builds and live deployments
-const IS_LOCAL_HOST =
-  typeof window !== "undefined" &&
-  (["localhost", "127.0.0.1", "0.0.0.0"].includes(
-    window.location.hostname.toLowerCase()
-  ) ||
-    window.location.hostname.toLowerCase().startsWith("192.168."));
-
-const IS_LIVE_DEPLOYMENT =
-  import.meta.env.PROD || (typeof window !== "undefined" && !IS_LOCAL_HOST);
-
 // ============================================================
-// FALLBACK MOCK VEHICLES (Used in local dev when API is empty/offline)
+// LIVE API DATA ONLY (No mock vehicle fallback)
 // ============================================================
-
-const MOCK_VEHICLES_FALLBACK: BackendVehicle[] = [
-  {
-    id: "mock-1",
-    name: "Toyota HiAce Super GL",
-    title: "Toyota HiAce Super GL",
-    type: "van",
-    vehicle_type: "HiAce",
-    fuel_type: "Petrol",
-    price: 9500,
-    rating: 5,
-    description: "Premium high-roof AC HiAce with plush recliner seats, ample legroom, and expert mountain chauffeur for comfortable highway group travel.",
-    from_location: "Kathmandu",
-    destination: "Pokhara",
-    routes: [{ from: "Kathmandu", to: "Pokhara" }],
-    available_from: "2026-10-01",
-    available_to: "2026-10-20",
-    trip_type: "Round Trip",
-    total_seats: 14,
-    available_seats: 9,
-    bags_per_person: "1 Large Bag",
-    luggage_weight_max: "20 kg Max",
-    no_of_days: "3 Days",
-    image: "https://images.unsplash.com/photo-1570125909232-eb263c188f7e?auto=format&fit=crop&w=800&q=80",
-    images: [
-      "https://images.unsplash.com/photo-1570125909232-eb263c188f7e?auto=format&fit=crop&w=800&q=80",
-      "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=800&q=80",
-      "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80",
-    ],
-  },
-  {
-    id: "mock-2",
-    name: "Mahindra Scorpio 4WD S11",
-    title: "Mahindra Scorpio 4WD S11",
-    type: "suv",
-    vehicle_type: "4WD SUV",
-    fuel_type: "Petrol",
-    price: 8500,
-    rating: 5,
-    description: "Rugged high-ground clearance 4x4 SUV built specifically for off-road trails, Mustang, Manang, and challenging Himalayan terrains.",
-    from_location: "Kathmandu",
-    destination: "Pokhara",
-    routes: [
-      { from: "Kathmandu", to: "Pokhara" },
-      { from: "Kathmandu", to: "Muktinath / Jomsom" },
-    ],
-    available_from: "2026-10-05",
-    available_to: "2026-10-25",
-    trip_type: "Private",
-    total_seats: 7,
-    available_seats: 5,
-    bags_per_person: "1 Bag / Person",
-    luggage_weight_max: "25 kg Max",
-    no_of_days: "4 Days",
-    image: "https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=800&q=80",
-    images: [
-      "https://images.unsplash.com/photo-1533473359331-0135ef1b58bf?auto=format&fit=crop&w=800&q=80",
-      "https://images.unsplash.com/photo-1519641471654-76ce0107ad1b?auto=format&fit=crop&w=800&q=80",
-      "https://images.unsplash.com/photo-1503376780353-7e6692767b70?auto=format&fit=crop&w=800&q=80",
-    ],
-  },
-  {
-    id: "mock-3",
-    name: "BYD Atto 3 Electric SUV",
-    title: "BYD Atto 3 Electric SUV",
-    type: "suv",
-    vehicle_type: "4WD SUV",
-    fuel_type: "Electric",
-    price: 7000,
-    rating: 4,
-    description: "Eco-friendly zero-emission pure electric SUV with silent ride, panoramic sunroof, and ultra-smooth modern suspension for valley tours.",
-    from_location: "Kathmandu",
-    destination: "Pokhara",
-    routes: [
-      { from: "Kathmandu", to: "Pokhara" },
-      { from: "Kathmandu", to: "Nagarkot Sunrise" },
-    ],
-    available_from: "2026-10-02",
-    available_to: "2026-10-30",
-    trip_type: "One Way",
-    total_seats: 5,
-    available_seats: 4,
-    bags_per_person: "1 Carry-on",
-    luggage_weight_max: "15 kg Max",
-    no_of_days: "1 Day",
-    image: "https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=800&q=80",
-    images: [
-      "https://images.unsplash.com/photo-1563720223185-11003d516935?auto=format&fit=crop&w=800&q=80",
-      "https://images.unsplash.com/photo-1617788138017-80ad40651399?auto=format&fit=crop&w=800&q=80",
-      "https://images.unsplash.com/photo-1541899481282-d53bffe3c35d?auto=format&fit=crop&w=800&q=80",
-    ],
-  },
-  {
-    id: "mock-4",
-    name: "Toyota Coaster Tourist Mini-Bus",
-    title: "Toyota Coaster Tourist Mini-Bus",
-    type: "bus",
-    vehicle_type: "Coaster",
-    fuel_type: "Petrol",
-    price: 16000,
-    rating: 5,
-    description: "Spacious 22-seat air-conditioned tourist mini-bus equipped with microphone PA system, luggage racks, and heavy-duty suspension.",
-    from_location: "Kathmandu",
-    destination: "Pokhara",
-    routes: [
-      { from: "Kathmandu", to: "Pokhara" },
-      { from: "Kathmandu", to: "Chitwan National Park" },
-    ],
-    available_from: "2026-10-01",
-    available_to: "2026-10-28",
-    trip_type: "Round Trip",
-    total_seats: 22,
-    available_seats: 16,
-    bags_per_person: "2 Bags / Person",
-    luggage_weight_max: "30 kg Max",
-    no_of_days: "3 Days",
-    image: "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=800&q=80",
-    images: [
-      "https://images.unsplash.com/photo-1544620347-c4fd4a3d5957?auto=format&fit=crop&w=800&q=80",
-      "https://images.unsplash.com/photo-1570125909232-eb263c188f7e?auto=format&fit=crop&w=800&q=80",
-    ],
-  },
-  {
-    id: "mock-5",
-    name: "Suzuki Dzire / Toyota Corolla Sedan",
-    title: "Suzuki Dzire / Toyota Corolla Sedan",
-    type: "sedan",
-    vehicle_type: "Sedan",
-    fuel_type: "Petrol",
-    price: 5500,
-    rating: 5,
-    description: "Modern private AC Sedan car perfect for couples, solo travelers, and small families on highway and city transfers.",
-    from_location: "Kathmandu",
-    destination: "Pokhara",
-    routes: [
-      { from: "Kathmandu", to: "Pokhara" },
-    ],
-    available_from: "2026-10-01",
-    available_to: "2026-10-31",
-    trip_type: "One Way",
-    total_seats: 4,
-    available_seats: 4,
-    bags_per_person: "1 Bag / Person",
-    luggage_weight_max: "20 kg Max",
-    no_of_days: "1 Day",
-    image: "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80",
-    images: [
-      "https://images.unsplash.com/photo-1549399542-7e3f8b79c341?auto=format&fit=crop&w=800&q=80",
-      "https://images.unsplash.com/photo-1568605117036-5fe5e7bab0b7?auto=format&fit=crop&w=800&q=80",
-    ],
-  },
-];
 
 
 // ============================================================
@@ -546,10 +403,48 @@ const normalizeDateStr = (dateStr?: string | null): string => {
   return s;
 };
 
-const enrichVehicleWithDefaults = (v: BackendVehicle, index = 0) => {
+const formatTime12h = (timeStr?: string | null): string => {
+  if (!timeStr) return "";
+  const parts = String(timeStr).trim().split(":");
+  if (parts.length < 2) return String(timeStr);
+  const hourNum = parseInt(parts[0], 10);
+  const minStr = parts[1].padStart(2, "0");
+  if (Number.isNaN(hourNum)) return String(timeStr);
+  const suffix = hourNum >= 12 ? "PM" : "AM";
+  const hour12 = hourNum % 12 === 0 ? 12 : hourNum % 12;
+  return `${String(hour12).padStart(2, "0")}:${minStr} ${suffix}`;
+};
+
+const normalizeTripTypeLabel = (raw?: string | null): string => {
+  const cleanTrip = String(raw || "One Way").toLowerCase().replace(/[-_\s]/g, "");
+  if (cleanTrip.includes("round")) return "Round Trip";
+  if (cleanTrip.includes("private")) return "Private";
+  return "One Way";
+};
+
+const enrichVehicleWithDefaults = (
+  v: BackendVehicle,
+  _index = 0,
+  serviceMode: VehicleServiceMode = "vehicle-rental"
+) => {
   const name = v.name || v.title || "Rental Vehicle";
   const rawType = (v.type || v.category || "").toLowerCase();
   const rawName = name.toLowerCase();
+
+  // Extract matching rental_route_vehicles for the active serviceMode
+  const rrvList = Array.isArray(v.rental_route_vehicles) ? v.rental_route_vehicles : [];
+  const matchingRrvList = rrvList.filter((rrv: any) => {
+    if (!rrv) return false;
+    if (rrv.status && String(rrv.status).toUpperCase() !== "ACTIVE") return false;
+    if (serviceMode === "regular-route") {
+      return Boolean(rrv.route && (!rrv.route.status || String(rrv.route.status).toUpperCase() === "ACTIVE"));
+    }
+    return Boolean(rrv.rental && (!rrv.rental.status || String(rrv.rental.status).toUpperCase() === "ACTIVE"));
+  });
+
+  const primaryRrv = matchingRrvList[0] || null;
+  const primaryRental = serviceMode === "vehicle-rental" ? primaryRrv?.rental || null : null;
+  const primaryRoute = serviceMode === "regular-route" ? primaryRrv?.route || null : null;
 
   // 1. Vehicle Type like HiAce, 4WD SUVs, Sedan, Coaster
   let vehicleType = v.vehicle_type;
@@ -593,57 +488,88 @@ const enrichVehicleWithDefaults = (v: BackendVehicle, index = 0) => {
     }
   }
 
-  // 3. Date: from to To
-  const availableFrom =
-    normalizeDateStr(v.available_from || (v as any).availableFrom) ||
-    (IS_LIVE_DEPLOYMENT ? "" : "2026-10-01");
-  const availableTo =
-    normalizeDateStr(v.available_to || (v as any).availableTo) ||
-    (IS_LIVE_DEPLOYMENT ? "" : "2026-10-20");
+  // 3. Date: from to To (prefer rental / route dates)
+  const availableFrom = normalizeDateStr(
+    primaryRental?.available_from ||
+      primaryRoute?.available_from ||
+      v.available_from ||
+      (v as any).availableFrom
+  );
+  const availableTo = normalizeDateStr(
+    primaryRental?.available_to ||
+      primaryRoute?.available_to ||
+      v.available_to ||
+      (v as any).availableTo
+  );
 
-  // 4. One way or Round Trip, Private (any one at a time)
-  const rawTripType = String(v.trip_type || (v as any).tripType || (v as any).trip_mode || "One Way").trim();
-  let tripType = "One Way";
-  const cleanTrip = rawTripType.toLowerCase().replace(/[-_\s]/g, "");
-  if (cleanTrip.includes("round")) {
-    tripType = "Round Trip";
-  } else if (cleanTrip.includes("private")) {
-    tripType = "Private";
-  } else {
-    tripType = "One Way";
-  }
+  // 4. One way or Round Trip, Private
+  const rawTripType =
+    primaryRental?.rental_type ||
+    v.trip_type ||
+    (v as any).tripType ||
+    (v as any).trip_mode ||
+    "One Way";
+  const tripType = serviceMode === "regular-route" ? "One Way" : normalizeTripTypeLabel(rawTripType);
 
-  // 5. Total Number of Seats & Available Seats
-  const capacityNum = Number(v.capacity) || (vehicleType === "HiAce" ? 14 : vehicleType === "Coaster" ? 22 : 7);
-  const totalSeats = v.total_seats ?? (v as any).totalSeats ?? capacityNum;
-  const rawAvailableSeats = v.available_seats ?? (v as any).availableSeats;
+  // 5. Total Capacity, Total Number of Seats & Available Seats
+  const capacityNum =
+    Number(v.capacity) ||
+    (vehicleType === "HiAce" ? 14 : vehicleType === "Coaster" ? 22 : 7);
+
+  const totalCapacity = capacityNum;
+
+  const totalSeats =
+    serviceMode === "regular-route"
+      ? capacityNum
+      : v.total_seats ?? (v as any).totalSeats ?? capacityNum;
+
+  const rawAvailableSeats =
+    serviceMode === "regular-route"
+      ? v.available_seats ?? (v as any).availableSeats
+      : v.available_seats ?? (v as any).availableSeats;
+
   const availableSeats =
     rawAvailableSeats !== undefined && rawAvailableSeats !== null && rawAvailableSeats !== ""
       ? rawAvailableSeats
-      : IS_LIVE_DEPLOYMENT
-      ? totalSeats
-      : Math.max(1, Math.min(Number(totalSeats), Math.floor(Number(totalSeats) * 0.7)));
+      : serviceMode === "regular-route"
+      ? capacityNum
+      : null;
 
   // 6. Bags per person & Luggage Weight (Max)
+  const rawBags = v.bags_per_person ?? (v as any).bagsPerPerson;
   const bagsPerPerson =
-    v.bags_per_person ??
-    (v as any).bagsPerPerson ??
-    (IS_LIVE_DEPLOYMENT ? "Standard" : "1 Bag / Person");
-  const luggageWeightMax =
-    v.luggage_weight_max ??
-    (v as any).luggageWeightMax ??
-    (IS_LIVE_DEPLOYMENT ? "On Request" : "20 kg (Max)");
+    rawBags !== undefined && rawBags !== null && rawBags !== ""
+      ? typeof rawBags === "number" || /^\d+$/.test(String(rawBags))
+        ? `${rawBags} ${Number(rawBags) === 1 ? "Bag" : "Bags"} / Person`
+        : String(rawBags)
+      : "Standard";
 
-  // 7. No. of days:
+  const rawMaxLuggage =
+    v.max_luggage_kg ?? v.luggage_weight_max ?? (v as any).luggageWeightMax;
+  const luggageWeightMax =
+    rawMaxLuggage !== undefined && rawMaxLuggage !== null && rawMaxLuggage !== ""
+      ? typeof rawMaxLuggage === "number" || /^\d+(\.\d+)?$/.test(String(rawMaxLuggage).trim())
+        ? `${parseFloat(String(rawMaxLuggage))} kg (Max)`
+        : String(rawMaxLuggage)
+      : "On Request";
+
+  // 7. No. of days / Schedule times:
+  const startTime = primaryRoute?.start_time ? formatTime12h(primaryRoute.start_time) : "";
+  const endTime = primaryRoute?.end_time ? formatTime12h(primaryRoute.end_time) : "";
+  const scheduleLabel =
+    startTime && endTime
+      ? `${startTime} → ${endTime}`
+      : startTime || endTime || "Daily Schedule";
+
   const noOfDays =
     v.no_of_days ??
     (v as any).noOfDays ??
-    (IS_LIVE_DEPLOYMENT ? "Flexible" : index % 2 === 0 ? "1 Day" : "3 Days");
+    "Flexible";
 
   // 8. Rating
   const rating = v.rating ?? 5;
 
-  // 9. Sliding Images gallery (each 3 seconds)
+  // 9. Sliding Images gallery
   let images: string[] = [];
 
   if (Array.isArray(v.images) && v.images.length > 0) {
@@ -666,9 +592,42 @@ const enrichVehicleWithDefaults = (v: BackendVehicle, index = 0) => {
     images = [v.image];
   }
 
-  // 10. Routes & Locations (From, Destination / To) - handles Array, JSON string, or fallback
+  // 10. Routes & Locations (From, Destination / To)
   let rawRoutesList: any[] = [];
-  if (Array.isArray(v.routes) && v.routes.length > 0) {
+  if (matchingRrvList.length > 0) {
+    rawRoutesList = matchingRrvList.map((rrv: any) => {
+      if (serviceMode === "regular-route" && rrv.route) {
+        const cap = Number(rrv.total_capacity ?? 0) || capacityNum;
+        return {
+          from: rrv.route.from_location || "",
+          to: rrv.route.to_location || "",
+          price: rrv.route.price ?? rrv.price ?? v.price ?? 0,
+          availableFrom: normalizeDateStr(rrv.route.available_from),
+          availableTo: normalizeDateStr(rrv.route.available_to),
+          startTime: rrv.route.start_time ? formatTime12h(rrv.route.start_time) : "",
+          endTime: rrv.route.end_time ? formatTime12h(rrv.route.end_time) : "",
+          totalSeatsCount: Number(rrv.total_seats_count ?? 0),
+          availableSeatsCount: Number(rrv.available_seats_count ?? 0),
+          totalCapacity: cap,
+          routeId: rrv.route.id,
+          rentalRouteVehicleId: rrv.id,
+        };
+      }
+      if (rrv.rental) {
+        return {
+          from: rrv.rental.from_location || "",
+          to: rrv.rental.to_location || "",
+          price: rrv.rental.price ?? rrv.price ?? 0,
+          tripType: normalizeTripTypeLabel(rrv.rental.rental_type),
+          availableFrom: normalizeDateStr(rrv.rental.available_from),
+          availableTo: normalizeDateStr(rrv.rental.available_to),
+          rentalId: rrv.rental.id,
+          rentalRouteVehicleId: rrv.id,
+        };
+      }
+      return null;
+    }).filter(Boolean);
+  } else if (Array.isArray(v.routes) && v.routes.length > 0) {
     rawRoutesList = v.routes;
   } else if (typeof (v as any).routes === "string") {
     try {
@@ -726,6 +685,17 @@ const enrichVehicleWithDefaults = (v: BackendVehicle, index = 0) => {
           ...(routePrice !== undefined && routePrice !== null && routePrice !== ""
             ? { price: routePrice }
             : {}),
+          ...(item.tripType ? { tripType: item.tripType } : {}),
+          ...(item.availableFrom ? { availableFrom: item.availableFrom } : {}),
+          ...(item.availableTo ? { availableTo: item.availableTo } : {}),
+          ...(item.startTime ? { startTime: item.startTime } : {}),
+          ...(item.endTime ? { endTime: item.endTime } : {}),
+          ...(item.totalSeatsCount !== undefined ? { totalSeatsCount: item.totalSeatsCount } : {}),
+          ...(item.availableSeatsCount !== undefined ? { availableSeatsCount: item.availableSeatsCount } : {}),
+          ...(item.totalCapacity !== undefined ? { totalCapacity: item.totalCapacity } : {}),
+          ...(item.rentalId !== undefined ? { rentalId: item.rentalId } : {}),
+          ...(item.routeId !== undefined ? { routeId: item.routeId } : {}),
+          ...(item.rentalRouteVehicleId !== undefined ? { rentalRouteVehicleId: item.rentalRouteVehicleId } : {}),
         };
       }
     }
@@ -749,9 +719,6 @@ const enrichVehicleWithDefaults = (v: BackendVehicle, index = 0) => {
   });
 
   const allFromLocations = Array.from(fromSet);
-  if (allFromLocations.length === 0 && !IS_LIVE_DEPLOYMENT) {
-    allFromLocations.push("Kathmandu");
-  }
 
   // Collect all distinct "To" / Destination locations
   const toSet = new Set<string>();
@@ -769,9 +736,6 @@ const enrichVehicleWithDefaults = (v: BackendVehicle, index = 0) => {
   });
 
   const allToLocations = Array.from(toSet);
-  if (allToLocations.length === 0 && !IS_LIVE_DEPLOYMENT) {
-    allToLocations.push(index % 2 === 0 ? "Pokhara" : "Chitwan");
-  }
 
   const fromLocation = allFromLocations.join(", ");
   const destination = allToLocations.join(", ");
@@ -802,10 +766,14 @@ const enrichVehicleWithDefaults = (v: BackendVehicle, index = 0) => {
     availableTo,
     tripType,
     totalSeats,
+    totalCapacity,
     availableSeats,
     bagsPerPerson,
     luggageWeightMax,
     noOfDays,
+    startTime,
+    endTime,
+    scheduleLabel,
     rating,
     images,
   };
@@ -817,6 +785,7 @@ const enrichVehicleWithDefaults = (v: BackendVehicle, index = 0) => {
 // ============================================================
 
 const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
+  serviceMode = "vehicle-rental",
   filter,
   onClearFilter,
 }) => {
@@ -830,13 +799,17 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
 
   // State
   const [vehicles, setVehicles] = useState<BackendVehicle[]>([]);
+  const [prefetchedDetails, setPrefetchedDetails] = useState<Record<string, BackendVehicleRecord>>({});
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string>("");
+  const activeModeRef = useRef<VehicleServiceMode>(serviceMode);
+  activeModeRef.current = serviceMode;
 
   const [activeTab, setActiveTab] = useState<string>("all");
   const [priceRange, setPriceRange] = useState<number>(50000);
   const [selectedRating, setSelectedRating] = useState<number>(0);
   const [selectedKeywords, setSelectedKeywords] = useState<string[]>([]);
+  const [selectedVehicleClasses, setSelectedVehicleClasses] = useState<string[]>([]);
   const [selectedTripType, setSelectedTripType] = useState<string>("");
 
   // Booking Modal
@@ -888,21 +861,15 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
   // FETCH VEHICLES FROM API
   // ==========================================================
 
-  const fetchVehicles = async () => {
+  const fetchVehicles = async (modeToFetch: VehicleServiceMode = serviceMode) => {
     try {
       setLoading(true);
       setError("");
+      setVehicles([]);
 
-      const response = await getAllVehicles();
-      console.log("Vehicles API response:", response.data);
-
-      const rawPayload =
-        response.data?.data?.data ??
-        response.data?.data?.vehicles ??
-        response.data?.data ??
-        response.data?.vehicles ??
-        response.data;
-      const vehicleData = Array.isArray(rawPayload) ? rawPayload : [];
+      const vehicleData = await getVehiclesByServiceMode(modeToFetch);
+      if (activeModeRef.current !== modeToFetch) return;
+      console.log(`Vehicles API (${modeToFetch}) response:`, vehicleData);
 
       if (vehicleData.length > 0) {
         const mappedVehicles = vehicleData.map((v: any, index: number) => {
@@ -931,36 +898,58 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
         });
 
         setVehicles(sortedVehicles);
+        if (modeToFetch === "regular-route") {
+          const ids = sortedVehicles.map((v: any) => v.id);
+          // Populate immediately from cache if available
+          const initialDetails: Record<string, BackendVehicleRecord> = {};
+          ids.forEach((id: any) => {
+            const cached = getCachedVehicleDetail(id);
+            if (cached) initialDetails[String(id)] = cached;
+          });
+          if (Object.keys(initialDetails).length > 0) {
+            setPrefetchedDetails((prev) => ({ ...prev, ...initialDetails }));
+          }
+          prefetchVehicleDetails(ids).then(() => {
+            if (activeModeRef.current !== modeToFetch) return;
+            const loaded: Record<string, BackendVehicleRecord> = {};
+            ids.forEach((id: any) => {
+              const cached = getCachedVehicleDetail(id);
+              if (cached) loaded[String(id)] = cached;
+            });
+            if (Object.keys(loaded).length > 0) {
+              setPrefetchedDetails((prev) => ({ ...prev, ...loaded }));
+            }
+          });
+        }
       } else {
-        setVehicles(IS_LIVE_DEPLOYMENT ? [] : MOCK_VEHICLES_FALLBACK);
+        setVehicles([]);
       }
     } catch (err: any) {
-      console.error(
-        IS_LIVE_DEPLOYMENT
-          ? "Failed to fetch live vehicles:"
-          : "Failed to fetch vehicles, using mock data:",
-        err
-      );
-      if (IS_LIVE_DEPLOYMENT) {
-        setError("Unable to load vehicles at the moment. Please try again later.");
-        setVehicles([]);
-      } else {
-        // Use mock data on error in local development only
-        setVehicles(MOCK_VEHICLES_FALLBACK);
-      }
+      if (activeModeRef.current !== modeToFetch) return;
+      console.error("Failed to fetch vehicles:", err);
+      setError("Unable to load vehicles at the moment. Please try again later.");
+      setVehicles([]);
     } finally {
-      setLoading(false);
+      if (activeModeRef.current === modeToFetch) {
+        setLoading(false);
+      }
     }
   };
 
   useEffect(() => {
-    fetchVehicles();
-  }, []);
+    setActiveTab("all");
+    setSelectedRoutes({});
+    setSelectedKeywords([]);
+    setSelectedVehicleClasses([]);
+    setSelectedTripType("");
+    setCurrentPage(1);
+    fetchVehicles(serviceMode);
+  }, [serviceMode]);
 
   // Reset page when tab or filters change
   useEffect(() => {
     setCurrentPage(1);
-  }, [activeTab, priceRange, selectedRating, selectedKeywords, selectedTripType, filter]);
+  }, [activeTab, priceRange, selectedRating, selectedKeywords, selectedVehicleClasses, selectedTripType, filter]);
 
   // ==========================================================
   // FORMAT USD TO CURRENCY
@@ -979,12 +968,63 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
     );
   };
 
+  const getRegularRouteLiveStats = (
+    vehicle: BackendVehicle,
+    selectedRoute?: VehicleRoute
+  ) => {
+    const detail = prefetchedDetails[String(vehicle.id)] || getCachedVehicleDetail(vehicle.id);
+    const rrvList = Array.isArray(detail?.rental_route_vehicles)
+      ? detail!.rental_route_vehicles!
+      : [];
+    const matchedRrv =
+      rrvList.find(
+        (r) =>
+          (selectedRoute?.rentalRouteVehicleId &&
+            Number(r.id) === Number(selectedRoute.rentalRouteVehicleId)) ||
+          (selectedRoute?.routeId && Number(r.route_id) === Number(selectedRoute.routeId))
+      ) || rrvList.find((r) => Array.isArray(r.seats) && r.seats.length > 0);
+
+    const seats = Array.isArray(matchedRrv?.seats) ? matchedRrv!.seats! : [];
+    const fallbackCap = Number(vehicle.capacity) || 0;
+
+    if (seats.length === 0) {
+      return {
+        minSeatPrice: 0,
+        totalSeatsForDate: fallbackCap,
+        availableSeatsForDate: fallbackCap,
+      };
+    }
+
+    const seatPrices = seats
+      .map((s) => Number(String(s.price ?? 0).replace(/[^0-9.]/g, "")))
+      .filter((p) => !Number.isNaN(p) && p > 0);
+    const minSeatPrice = seatPrices.length > 0 ? Math.min(...seatPrices) : 0;
+
+    const firstAvailableSeat = seats.find((s) => !s.is_booked) || seats[0];
+    const targetDate = firstAvailableSeat?.travel_date;
+    const seatsOnDate = targetDate ? seats.filter((s) => s.travel_date === targetDate) : seats;
+
+    return {
+      minSeatPrice,
+      totalSeatsForDate: seatsOnDate.length || fallbackCap,
+      availableSeatsForDate: seatsOnDate.filter((s) => !s.is_booked).length,
+    };
+  };
+
   const getVehiclePrice = (vehicle: BackendVehicle, selectedRoute?: VehicleRoute): number => {
     // 1. If selected route has its own explicit price
     if (selectedRoute?.price !== undefined && selectedRoute?.price !== null && selectedRoute?.price !== "") {
       const parsedRoutePrice = Number(String(selectedRoute.price).replace(/[^0-9.]/g, ""));
       if (!Number.isNaN(parsedRoutePrice) && parsedRoutePrice > 0) {
         return parsedRoutePrice;
+      }
+    }
+
+    // 1b. For regular route vehicles, use minimum seat price from prefetched vehicle details
+    if (serviceMode === "regular-route") {
+      const { minSeatPrice } = getRegularRouteLiveStats(vehicle, selectedRoute);
+      if (minSeatPrice > 0) {
+        return minSeatPrice;
       }
     }
 
@@ -1043,35 +1083,60 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
     }
     return (
       vehicle.routes?.[0] || {
-        from: vehicle.fromLocation || (IS_LIVE_DEPLOYMENT ? "" : "Kathmandu"),
-        to: vehicle.destination || (IS_LIVE_DEPLOYMENT ? "" : "Pokhara"),
+        from: vehicle.fromLocation || "",
+        to: vehicle.destination || "",
       }
     );
   };
 
-  const vehicleKeywords = [
-    "4X4",
-    "SUV",
-    "SCORPIO",
-    "PRADO",
-    "HIACE",
-    "VAN",
-    "SEDAN",
-    "COASTER",
-    "CHAUFFEUR",
-    "MOUNTAIN",
-    "POKHARA",
-    "ELECTRIC",
-    "PETROL",
+  const enrichedVehicles = vehicles.map((v, idx) =>
+    enrichVehicleWithDefaults(v, idx, serviceMode)
+  );
+
+  // Compute unique vehicle types with frequency count (sorted highest count first)
+  const vehicleTypeStats = (() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    enrichedVehicles.forEach((v) => {
+      const rawType = String(v.vehicle_type || v.vehicleType || "").trim();
+      if (!rawType) return;
+      const key = rawType.toLowerCase();
+      const existing = counts.get(key);
+      if (existing) {
+        existing.count += 1;
+      } else {
+        counts.set(key, { label: rawType, count: 1 });
+      }
+    });
+    return Array.from(counts.entries())
+      .map(([key, val]) => ({ key, label: val.label, count: val.count }))
+      .sort((a, b) => b.count - a.count);
+  })();
+
+  // Top 4 vehicle types by count for header pills
+  const topVehicleTypeTabs = [
+    { id: "all", label: "All Vehicles" },
+    ...vehicleTypeStats.slice(0, 4).map((t) => ({ id: t.key, label: t.label })),
   ];
 
-  // ==========================================================
-  // ENRICH VEHICLES WITH FULL SPECS & MOCK DEFAULTS
-  // ==========================================================
+  // Unique vehicle types for sidebar KEYWORDS (empty if none available)
+  const vehicleKeywords = vehicleTypeStats.map((t) => t.label);
 
-  const enrichedVehicles = vehicles.map((v, idx) =>
-    enrichVehicleWithDefaults(v, idx)
-  );
+  // Dynamic vehicle classes from API (fallback to Economic, Comfort, Luxury if none in API)
+  const dynamicVehicleClassOptions = (() => {
+    const classMap = new Map<string, string>();
+    vehicles.forEach((v) => {
+      const rawClass = String(
+        (v as any).vehicle_class || (v as any).vehicleClass || (v as any).class || ""
+      ).trim();
+      if (rawClass) {
+        const key = rawClass.toLowerCase();
+        if (!classMap.has(key)) classMap.set(key, rawClass);
+      }
+    });
+    return classMap.size > 0
+      ? Array.from(classMap.values())
+      : ["Economic", "Comfort", "Luxury"];
+  })();
 
   // ==========================================================
   // FILTER VEHICLES
@@ -1080,23 +1145,21 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
   const filteredVehicles = enrichedVehicles.filter((v) => {
     // 0. Hero Search Bar Filter (individually or combined multiple selection)
     if (filter) {
-      // (a) Trip Type filter (One Way, Round Trip, Private) — strictly applied!
-      if (filter.tripType) {
+      // (a) Trip Type filter (One Way, Round Trip, Private) — applied to Vehicle Rental (regular routes support both One Way & Round Trip)
+      if (filter.tripType && serviceMode !== "regular-route") {
         const selTrip = String(filter.tripType).toLowerCase().replace(/[-_\s]/g, "");
+        const routeTrips = (v.routes || [])
+          .map((r) => String(r.tripType || "").toLowerCase().replace(/[-_\s]/g, ""))
+          .filter(Boolean);
         const vTrip = String(v.tripType || (v as any).trip_type || "").toLowerCase().replace(/[-_\s]/g, "");
+        const allTrips = routeTrips.length > 0 ? routeTrips : [vTrip];
 
         if (selTrip.includes("round")) {
-          // Strictly match only Round Trip vehicles
-          const isRound = vTrip.includes("round");
-          if (!isRound) return false;
+          if (!allTrips.some((t) => t.includes("round"))) return false;
         } else if (selTrip.includes("private")) {
-          // Strictly match only Private vehicles
-          const isPrivate = vTrip.includes("private");
-          if (!isPrivate) return false;
+          if (!allTrips.some((t) => t.includes("private"))) return false;
         } else if (selTrip.includes("one")) {
-          // Strictly match only One Way vehicles
-          const isOneWay = vTrip.includes("one");
-          if (!isOneWay) return false;
+          if (!allTrips.some((t) => t.includes("one"))) return false;
         }
       }
 
@@ -1104,56 +1167,57 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
       const searchFrom = filter.fromLocation?.trim().toLowerCase();
       const searchTo = filter.toLocation?.trim().toLowerCase();
 
-      if (searchFrom || searchTo) {
-        // Vehicle's routes array (only fall back to AVAILABLE_VEHICLE_ROUTES off live deployment)
-        const vehicleRoutes: VehicleRoute[] =
-          Array.isArray(v.routes) && v.routes.length > 0
-            ? v.routes
-            : v.fromLocation && v.destination
-            ? [{ from: String(v.fromLocation), to: String(v.destination) }]
-            : IS_LIVE_DEPLOYMENT
-            ? []
-            : AVAILABLE_VEHICLE_ROUTES;
+      const vehicleRoutes: VehicleRoute[] =
+        Array.isArray(v.routes) && v.routes.length > 0
+          ? v.routes
+          : v.fromLocation && v.destination
+          ? [{ from: String(v.fromLocation), to: String(v.destination) }]
+          : [];
 
-        const matchesRoute = vehicleRoutes.some((r) => {
-          if (!r) return false;
-          const rFrom = String(
-            r.from ??
-            (r as any).from_location ??
-            (r as any).fromLocation ??
-            (r as any).origin ??
-            ""
-          ).trim().toLowerCase();
+      const matchingRoutes = (searchFrom || searchTo)
+        ? vehicleRoutes.filter((r) => {
+            if (!r) return false;
+            const rFrom = String(
+              r.from ??
+              (r as any).from_location ??
+              (r as any).fromLocation ??
+              (r as any).origin ??
+              ""
+            ).trim().toLowerCase();
 
-          const rTo = String(
-            r.to ??
-            (r as any).to_location ??
-            (r as any).toLocation ??
-            (r as any).destination ??
-            ""
-          ).trim().toLowerCase();
+            const rTo = String(
+              r.to ??
+              (r as any).to_location ??
+              (r as any).toLocation ??
+              (r as any).destination ??
+              ""
+            ).trim().toLowerCase();
 
-          const matchesFrom = !searchFrom || (rFrom.length > 0 && rFrom.includes(searchFrom));
-          const matchesTo = !searchTo || (rTo.length > 0 && rTo.includes(searchTo));
-          return matchesFrom && matchesTo;
-        });
+            const matchesFrom = !searchFrom || (rFrom.length > 0 && rFrom.includes(searchFrom));
+            const matchesTo = !searchTo || (rTo.length > 0 && rTo.includes(searchTo));
+            return matchesFrom && matchesTo;
+          })
+        : vehicleRoutes;
 
-        if (!matchesRoute) return false;
+      if ((searchFrom || searchTo) && matchingRoutes.length === 0) {
+        return false;
       }
 
-      // (c) Vehicle Type filter (sedan, suv, hiace, bus, or dynamic)
+      // (c) Vehicle Type / Class filter
       if (filter.vehicleType) {
         const vt = filter.vehicleType.toLowerCase().trim();
         const typeStr = (v.type || "").toLowerCase();
         const modelStr = (v.vehicleType || v.vehicle_type || "").toLowerCase();
         const categoryStr = (v.category || (v as any).categoryLabel || "").toLowerCase();
         const nameStr = (v.name || v.title || "").toLowerCase();
+        const classStr = ((v as any).vehicle_class || (v as any).vehicleClass || (v as any).class || "").toLowerCase();
 
         let matchesType = false;
         if (vt === "sedan") {
           matchesType =
             typeStr.includes("sedan") ||
             modelStr.includes("sedan") ||
+            modelStr.includes("car") ||
             categoryStr.includes("sedan") ||
             nameStr.includes("sedan") ||
             nameStr.includes("dzire") ||
@@ -1175,21 +1239,25 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
           matchesType =
             typeStr.includes("van") ||
             typeStr.includes("hiace") ||
+            typeStr.includes("heice") ||
             modelStr.includes("hiace") ||
+            modelStr.includes("heice") ||
             categoryStr.includes("van") ||
             nameStr.includes("hiace") ||
+            nameStr.includes("heice") ||
             nameStr.includes("van");
         } else if (vt === "bus") {
           matchesType =
             typeStr.includes("bus") ||
             typeStr.includes("coaster") ||
+            modelStr.includes("bus") ||
             modelStr.includes("coaster") ||
             categoryStr.includes("bus") ||
             nameStr.includes("bus") ||
             nameStr.includes("coaster");
         } else {
-          // Dynamic matching for any custom vehicle type added dynamically to backend
           matchesType =
+            classStr.includes(vt) ||
             typeStr.includes(vt) ||
             modelStr.includes(vt) ||
             categoryStr.includes(vt) ||
@@ -1210,64 +1278,41 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
         }
       }
 
-      // (e) Departure Date filter
-      if (filter.departureDate) {
-        if (v.availableFrom && filter.departureDate < v.availableFrom) {
-          return false;
-        }
-        if (v.availableTo && filter.departureDate > v.availableTo) {
-          return false;
-        }
-      }
+      // (e) Departure Date & Return Date filter (checks matching routes if available, else vehicle dates)
+      if (filter.departureDate || filter.returnDate) {
+        const dateRanges = matchingRoutes
+          .filter((r) => r.availableFrom || r.availableTo)
+          .map((r) => ({ from: r.availableFrom || "", to: r.availableTo || "" }));
 
-      // (f) Return Date filter (for Round Trip and Private)
-      if (filter.returnDate) {
-        if (v.availableTo && filter.returnDate > v.availableTo) {
-          return false;
+        if (dateRanges.length > 0) {
+          const matchesAnyRange = dateRanges.some((range) => {
+            if (filter.departureDate) {
+              if (range.from && filter.departureDate < range.from) return false;
+              if (range.to && filter.departureDate > range.to) return false;
+            }
+            if (filter.returnDate) {
+              if (range.to && filter.returnDate > range.to) return false;
+            }
+            return true;
+          });
+          if (!matchesAnyRange) return false;
+        } else {
+          if (filter.departureDate) {
+            if (v.availableFrom && filter.departureDate < v.availableFrom) return false;
+            if (v.availableTo && filter.departureDate > v.availableTo) return false;
+          }
+          if (filter.returnDate) {
+            if (v.availableTo && filter.returnDate > v.availableTo) return false;
+          }
         }
       }
     }
 
-    // 1. Tab filter
+    // 1. Tab filter (by dynamic top vehicle types)
     if (activeTab !== "all") {
-      const typeStr = (v.type || v.category || v.vehicleType || "").toLowerCase();
-      const nameStr = (v.name || v.title || "").toLowerCase();
-
-      if (activeTab === "suv") {
-        const matches =
-          typeStr.includes("suv") ||
-          typeStr.includes("4wd") ||
-          nameStr.includes("suv") ||
-          nameStr.includes("scorpio") ||
-          nameStr.includes("prado") ||
-          nameStr.includes("maruti");
-        if (!matches) return false;
-      }
-
-      if (activeTab === "van") {
-        const matches =
-          typeStr.includes("van") ||
-          typeStr.includes("hiace") ||
-          nameStr.includes("hiace") ||
-          nameStr.includes("van");
-        if (!matches) return false;
-      }
-
-      if (activeTab === "sedan") {
-        const matches =
-          typeStr.includes("sedan") ||
-          nameStr.includes("sedan") ||
-          nameStr.includes("dzire");
-        if (!matches) return false;
-      }
-
-      if (activeTab === "bus") {
-        const matches =
-          typeStr.includes("bus") ||
-          typeStr.includes("coaster") ||
-          nameStr.includes("bus") ||
-          nameStr.includes("coaster");
-        if (!matches) return false;
+      const typeKey = String(v.vehicle_type || v.vehicleType || "").trim().toLowerCase();
+      if (typeKey !== activeTab.toLowerCase()) {
+        return false;
       }
     }
 
@@ -1281,26 +1326,31 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
     const matchesRating =
       selectedRating === 0 || rating === selectedRating;
 
-    // 4. Keyword filter
+    // 4. Keyword filter (strictly matches vehicle type from API)
     const matchesKeywords =
       selectedKeywords.length === 0
         ? true
         : selectedKeywords.some((keyword) => {
-          const kw = keyword.toLowerCase();
-          const name = (v.name || v.title || "").toLowerCase();
-          const type = (v.type || v.vehicleType || "").toLowerCase();
-          const desc = (v.description || "").toLowerCase();
-          const fuel = (v.fuelType || "").toLowerCase();
-          const location = `${v.fromLocation || ""} ${v.destination || ""}`.toLowerCase();
+            const kw = keyword.toLowerCase();
+            const vType = String(v.vehicle_type || v.vehicleType || "").trim().toLowerCase();
+            return vType === kw;
+          });
 
-          return (
-            name.includes(kw) ||
-            type.includes(kw) ||
-            desc.includes(kw) ||
-            fuel.includes(kw) ||
-            location.includes(kw)
-          );
-        });
+    // 4b. Vehicle Class filter (for Vehicle Rental)
+    const matchesVehicleClass =
+      serviceMode !== "vehicle-rental" || selectedVehicleClasses.length === 0
+        ? true
+        : selectedVehicleClasses.some((cls) => {
+            const clsLower = cls.toLowerCase();
+            const vClass = String(
+              (v as any).vehicle_class || (v as any).vehicleClass || (v as any).class || ""
+            ).toLowerCase();
+            const desc = (v.description || "").toLowerCase();
+            const name = (v.name || v.title || "").toLowerCase();
+            return vClass
+              ? vClass.includes(clsLower)
+              : desc.includes(clsLower) || name.includes(clsLower);
+          });
 
     // 5. Sidebar Trip Type filter
     if (selectedTripType) {
@@ -1332,7 +1382,7 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
       }
     }
 
-    return matchesPrice && matchesRating && matchesKeywords;
+    return matchesPrice && matchesRating && matchesKeywords && matchesVehicleClass;
   });
 
   // Pagination slice
@@ -1386,28 +1436,71 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
         ? `${activeRoute.from} to ${activeRoute.to}`
         : activeRoute.from || activeRoute.to || "Custom Route";
 
+    const isRegularRoute = serviceMode === "regular-route";
+    const routeAvailableFrom = activeRoute.availableFrom || vehicle.availableFrom;
+    const routeAvailableTo = activeRoute.availableTo || vehicle.availableTo;
+    const routeTripType = activeRoute.tripType || vehicle.tripType;
+    const regularStats = isRegularRoute ? getRegularRouteLiveStats(vehicle, activeRoute) : null;
+    const routeTotalCapacity = isRegularRoute
+      ? regularStats?.totalSeatsForDate || Number(vehicle.capacity) || 10
+      : Number(vehicle.totalCapacity || vehicle.totalSeats) || 10;
+    const routeAvailableSeats = isRegularRoute
+      ? regularStats?.availableSeatsForDate ?? routeTotalCapacity
+      : Number(vehicle.availableSeats) || routeTotalCapacity;
+
+    let preloadedSeats: any[] | undefined;
+    if (isRegularRoute) {
+      const cachedDetail = getCachedVehicleDetail(vehicle.id);
+      const cachedRrvList = Array.isArray(cachedDetail?.rental_route_vehicles)
+        ? cachedDetail!.rental_route_vehicles!
+        : [];
+      const matchedRrv =
+        cachedRrvList.find(
+          (r) =>
+            (activeRoute.rentalRouteVehicleId && Number(r.id) === Number(activeRoute.rentalRouteVehicleId)) ||
+            (activeRoute.routeId && Number(r.route_id) === Number(activeRoute.routeId))
+        ) || cachedRrvList.find((r) => Array.isArray(r.seats) && r.seats.length > 0);
+      if (Array.isArray(matchedRrv?.seats)) {
+        preloadedSeats = matchedRrv.seats;
+      }
+    }
+
     setSelectedBookingItem({
       id: String(vehicle.id),
       title: vehicle.name,
       location: `Route: ${routeLabel}`,
-      duration: `Rental (${vehicle.noOfDays})`,
+      duration: isRegularRoute
+        ? activeRoute.startTime && activeRoute.endTime
+          ? `${activeRoute.startTime} → ${activeRoute.endTime}`
+          : vehicle.scheduleLabel || "Daily Schedule"
+        : `Rental (${vehicle.noOfDays})`,
       price: String(activePrice),
       image: vehicle.images[0] || vehicle.image,
-      type: "vehicle-rental",
-      category: "Vehicle Rental",
+      type: serviceMode,
+      category: isRegularRoute ? "Regular Route Vehicle" : "Vehicle Rental",
+      bagsPerPerson: String(vehicle.bagsPerPerson),
+      luggageWeightMax: String(vehicle.luggageWeightMax),
       vehicleRental: {
-        tripType: vehicle.tripType,
-        totalSeats: Number(vehicle.totalSeats) || 10,
-        availableSeats: Number(vehicle.availableSeats) || Number(vehicle.totalSeats) || 10,
+        serviceMode,
+        tripType: routeTripType,
+        totalSeats: routeTotalCapacity,
+        totalCapacity: routeTotalCapacity,
+        availableSeats: routeAvailableSeats,
         fromLocation: activeRoute.from,
         destination: activeRoute.to,
         selectedRoute: activeRoute.from && activeRoute.to ? routeLabel : "",
         routes: vehicle.routes,
         vehicleType: vehicle.vehicleType,
         fuelType: vehicle.fuelType,
-        availableFrom: vehicle.availableFrom,
-        availableTo: vehicle.availableTo,
+        availableFrom: routeAvailableFrom,
+        availableTo: routeAvailableTo,
+        startTime: activeRoute.startTime || vehicle.startTime,
+        endTime: activeRoute.endTime || vehicle.endTime,
+        rentalId: activeRoute.rentalId,
+        routeId: activeRoute.routeId,
+        rentalRouteVehicleId: activeRoute.rentalRouteVehicleId,
         basePrice: rawVehicleBase > 0 ? rawVehicleBase : activePrice,
+        ...(preloadedSeats ? { seats: preloadedSeats } : {}),
       },
     });
 
@@ -1466,10 +1559,14 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 px-1">
         <div>
           <h3 className="text-2xl sm:text-3xl font-black text-[#2D1347] tracking-tight">
-            Comfort &amp; 4WD Vehicles with Driver
+            {serviceMode === "regular-route"
+              ? "Regular Route Vehicles"
+              : "Vehicle Rental Service"}
           </h3>
           <p className="text-xs text-gray-500 font-medium mt-1">
-            Choose a vehicle category or filter by daily rate, ratings, and vehicle tags below.
+            {serviceMode === "regular-route"
+              ? "Fixed-schedule highway buses, HiAces & coaches across Nepal. Select a route and reserve your seat."
+              : "Choose a vehicle category or filter by daily rate, ratings, and vehicle tags below."}
           </p>
         </div>
 
@@ -1500,13 +1597,7 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                 scrollbarColor: "#CBD5E1 transparent",
               }}
             >
-              {[
-                { id: "all", label: `All Vehicles (${vehicles.length})` },
-                { id: "suv", label: "4WD SUVs" },
-                { id: "van", label: "HiAce Vans" },
-                { id: "sedan", label: "Sedans" },
-                { id: "bus", label: "Coasters" },
-              ].map((tab) => (
+              {topVehicleTypeTabs.map((tab) => (
                 <button
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
@@ -1543,6 +1634,7 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
         {/* Left Filter Sidebar */}
         <div className="lg:col-span-1">
           <VehicleSidebarFilter
+            serviceMode={serviceMode}
             priceRange={priceRange}
             setPriceRange={setPriceRange}
             minPrice={0}
@@ -1553,6 +1645,9 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
             selectedKeywords={selectedKeywords}
             setSelectedKeywords={setSelectedKeywords}
             customKeywords={vehicleKeywords}
+            vehicleClassOptions={dynamicVehicleClassOptions}
+            selectedVehicleClasses={selectedVehicleClasses}
+            setSelectedVehicleClasses={setSelectedVehicleClasses}
             selectedTripType={selectedTripType}
             setSelectedTripType={setSelectedTripType}
           />
@@ -1573,7 +1668,7 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
               </p>
               <button
                 type="button"
-                onClick={fetchVehicles}
+                onClick={() => fetchVehicles(serviceMode)}
                 className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-full bg-pink-600 hover:bg-pink-700 text-white font-bold text-xs shadow-md transition-all cursor-pointer active:scale-95"
               >
                 <RotateCcw size={14} />
@@ -1615,6 +1710,10 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
               {currentVehicles.map((vehicle) => {
                 const activeRoute = getActiveRoute(vehicle);
                 const activePrice = getVehiclePrice(vehicle, activeRoute);
+                const regularStats =
+                  serviceMode === "regular-route"
+                    ? getRegularRouteLiveStats(vehicle, activeRoute)
+                    : null;
                 const formattedStartingPrice =
                   activePrice > 0
                     ? displayPrice(
@@ -1636,7 +1735,11 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                         images={vehicle.images}
                         alt={vehicle.name}
                         fuelType={vehicle.fuelType}
-                        tripType={vehicle.tripType}
+                        tripType={
+                          serviceMode === "regular-route"
+                            ? "Regular Route"
+                            : activeRoute.tripType || vehicle.tripType
+                        }
                       />
                     </div>
 
@@ -1690,37 +1793,56 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                                 `${vehicle.vehicleType} with professional chauffeur service for reliable Nepal mountain highway and valley travel.`}
                             </p>
 
-                            {/* Structured Specifications Grid: 4 Balanced Items */}
+                            {/* Structured Specifications Grid: 3 Cards per Row */}
                             <div className="my-2">
-                              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 sm:gap-2">
-                                {/* 1. Days */}
+                              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                                {/* 1. Schedule (Regular Route) or Days (Vehicle Rental) */}
                                 <div className="p-2 rounded-xl bg-gray-50/90 border border-gray-100 flex flex-col justify-between min-w-0 overflow-hidden">
                                   <div className="flex items-center gap-1 text-[#8B2CFF] mb-0.5 min-w-0">
                                     <Clock size={11} className="flex-shrink-0" />
                                     <span className="text-[9px] font-bold uppercase tracking-tight text-gray-400 truncate">
-                                      Days
+                                      {serviceMode === "regular-route" ? "Schedule" : "Days"}
                                     </span>
                                   </div>
-                                  <span className="font-bold text-gray-800 text-[11px] leading-tight truncate">
-                                    {vehicle.noOfDays}
+                                  <span
+                                    className="font-bold text-gray-800 text-[11px] leading-snug break-words"
+                                    title={
+                                      serviceMode === "regular-route"
+                                        ? activeRoute.startTime && activeRoute.endTime
+                                          ? `${activeRoute.startTime} → ${activeRoute.endTime}`
+                                          : vehicle.scheduleLabel
+                                        : String(vehicle.noOfDays)
+                                    }
+                                  >
+                                    {serviceMode === "regular-route"
+                                      ? activeRoute.startTime && activeRoute.endTime
+                                        ? `${activeRoute.startTime} → ${activeRoute.endTime}`
+                                        : vehicle.scheduleLabel
+                                      : vehicle.noOfDays}
                                   </span>
                                 </div>
 
-                                {/* 2. Seats: Total & Available */}
+                                {/* 2. Total Seats (Regular Route) or Seats (Vehicle Rental) */}
                                 <div className="p-2 rounded-xl bg-gray-50/90 border border-gray-100 flex flex-col justify-between min-w-0 overflow-hidden">
                                   <div className="flex items-center gap-1 text-[#8B2CFF] mb-0.5 min-w-0">
                                     <Users size={11} className="flex-shrink-0" />
                                     <span className="text-[9px] font-bold uppercase tracking-tight text-gray-400 truncate">
-                                      Seats
+                                      {serviceMode === "regular-route" ? "Total Seat" : "Seats"}
                                     </span>
                                   </div>
-                                  {vehicle.tripType?.toLowerCase() === "private" ? (
+                                  {serviceMode === "regular-route" ? (
+                                    <div className="flex flex-col gap-0.5 min-w-0">
+                                      <span className="font-extrabold text-[#200B3B] text-[11px] leading-tight whitespace-nowrap truncate">
+                                        {regularStats?.totalSeatsForDate || vehicle.capacity || "TBA"} Total
+                                      </span>
+                                    </div>
+                                  ) : vehicle.tripType?.toLowerCase() === "private" ? (
                                     <div className="flex flex-col gap-0.5 min-w-0">
                                       <span className="font-extrabold text-[#200B3B] text-[11px] leading-tight whitespace-nowrap truncate">
                                         {vehicle.totalSeats} Total
                                       </span>
                                     </div>
-                                  ) : (
+                                  ) : vehicle.availableSeats !== null && vehicle.availableSeats !== undefined ? (
                                     <div className="flex flex-col items-center gap-1.5 min-w-0">
                                       <span className="font-extrabold text-[#200B3B] text-[11px] leading-tight whitespace-nowrap">
                                         {vehicle.availableSeats} Available
@@ -1729,8 +1851,29 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                                         {vehicle.totalSeats} Total
                                       </span>
                                     </div>
+                                  ) : (
+                                    <div className="flex flex-col gap-0.5 min-w-0">
+                                      <span className="font-extrabold text-[#200B3B] text-[11px] leading-tight whitespace-nowrap truncate">
+                                        {vehicle.totalSeats} Total
+                                      </span>
+                                    </div>
                                   )}
                                 </div>
+
+                                {/* 2b. Available Seats (Separate card for Regular Route) */}
+                                {serviceMode === "regular-route" && (
+                                  <div className="p-2 rounded-xl bg-gray-50/90 border border-gray-100 flex flex-col justify-between min-w-0 overflow-hidden">
+                                    <div className="flex items-center gap-1 text-emerald-600 mb-0.5 min-w-0">
+                                      <Users size={11} className="flex-shrink-0" />
+                                      <span className="text-[9px] font-bold uppercase tracking-tight text-gray-400 truncate">
+                                        Available Seats
+                                      </span>
+                                    </div>
+                                    <span className="font-extrabold text-emerald-700 text-[11px] leading-tight whitespace-nowrap truncate">
+                                      {regularStats?.availableSeatsForDate ?? vehicle.capacity ?? 0} Available
+                                    </span>
+                                  </div>
+                                )}
 
                                 {/* 3. Bags per person */}
                                 <div className="p-2 rounded-xl bg-gray-50/90 border border-gray-100 flex flex-col justify-between min-w-0 overflow-hidden">
@@ -1761,16 +1904,60 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                             </div>
 
                             {/* Available Dates Badge */}
-                            {(vehicle.availableFrom || vehicle.availableTo) && (
+                            {(activeRoute.availableFrom || activeRoute.availableTo || vehicle.availableFrom || vehicle.availableTo) && (
                               <div className="flex flex-wrap items-center gap-2 mt-2">
                                 <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-pink-50/90 border border-pink-100 text-[#2D1347]">
                                   <Calendar size={12} className="text-[#E91E63] flex-shrink-0" />
                                   <span className="text-[10px] font-bold text-gray-500 uppercase tracking-tight flex-shrink-0">Available Dates:</span>
                                   <span className="font-extrabold text-[#E91E63] text-[11px] whitespace-nowrap truncate">
-                                    {vehicle.availableFrom && vehicle.availableTo
-                                      ? `${normalizeDateStr(vehicle.availableFrom)} to ${normalizeDateStr(vehicle.availableTo)}`
-                                      : normalizeDateStr(vehicle.availableFrom || vehicle.availableTo)}
+                                    {(activeRoute.availableFrom || vehicle.availableFrom) && (activeRoute.availableTo || vehicle.availableTo)
+                                      ? `${normalizeDateStr(activeRoute.availableFrom || vehicle.availableFrom)} to ${normalizeDateStr(activeRoute.availableTo || vehicle.availableTo)}`
+                                      : normalizeDateStr(activeRoute.availableFrom || activeRoute.availableTo || vehicle.availableFrom || vehicle.availableTo)}
                                   </span>
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Routes inside middle details column */}
+                            {vehicle.routes && vehicle.routes.length > 0 && (
+                              <div className="mt-2.5">
+                                <div className={`grid gap-2 ${
+                                  vehicle.routes.length === 1
+                                    ? "grid-cols-1"
+                                    : vehicle.routes.length === 2
+                                    ? "grid-cols-1 sm:grid-cols-2"
+                                    : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"
+                                }`}>
+                                  {vehicle.routes.map((rt, idx) => {
+                                    const isSelected =
+                                      activeRoute.from.toLowerCase() === rt.from.toLowerCase() &&
+                                      activeRoute.to.toLowerCase() === rt.to.toLowerCase();
+
+                                    return (
+                                      <button
+                                        key={idx}
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          handleSelectRoute(vehicle.id, rt);
+                                        }}
+                                        className={`w-full inline-flex items-center justify-center gap-1.5 text-[10.5px] sm:text-[11px] font-bold px-3 py-2 rounded-xl border transition-all cursor-pointer ${
+                                          isSelected
+                                            ? "bg-[#200B3B] text-white border-[#200B3B] ring-2 ring-[#E91E63]/40 shadow-sm"
+                                            : "bg-white text-[#200B3B] border-purple-200 hover:bg-purple-50 hover:border-purple-300 shadow-2xs"
+                                        }`}
+                                        title={`Select route: ${rt.from} → ${rt.to}`}
+                                      >
+                                        <MapPin size={11} className={`flex-shrink-0 ${isSelected ? "text-[#FF4FA3]" : "text-[#E91E63]"}`} />
+                                        <span className="whitespace-nowrap truncate">
+                                          {rt.from} <span className={`font-black ${isSelected ? "text-[#FF4FA3]" : "text-[#E91E63]"}`}>➔</span> {rt.to}
+                                        </span>
+                                        {isSelected && (
+                                          <span className="flex-shrink-0 font-black text-[#FF4FA3] ml-0.5">✓</span>
+                                        )}
+                                      </button>
+                                    );
+                                  })}
                                 </div>
                               </div>
                             )}
@@ -1788,7 +1975,9 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                           </p>
 
                           <span className="text-[9px] text-gray-400 font-medium mb-4">
-                            {vehicle.tripType?.toLowerCase() === "private" ? "per vehicle" : "per person"}
+                            {serviceMode === "regular-route"
+                              ? "per person"
+                              : "per day"}
                           </span>
 
                           {/* BOOK NOW Button */}
@@ -1821,60 +2010,6 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                           )}
                         </div>
                       </div>
-
-                      {/* BOTTOM SECTION: CHOOSE ROUTES — Full width across Details & Pricing, 3 in 1 row */}
-                      {vehicle.routes && vehicle.routes.length > 0 && (
-                        <div className="px-4 sm:px-5 py-3 border-t border-gray-100 bg-gray-50/50">
-                          <div className="flex items-center gap-1.5 mb-2">
-                            <span className="text-[10.5px] sm:text-[11px] font-black uppercase tracking-wider text-[#200B3B] flex items-center gap-1">
-                              <MapPin size={11} className="text-[#E91E63]" />
-                              Choose Routes:
-                            </span>
-                            <span className="text-[9.5px] text-gray-400 font-medium">
-                              (Click to update price &amp; book)
-                            </span>
-                          </div>
-
-                          <div className={`grid gap-2 ${
-                            vehicle.routes.length === 1
-                              ? "grid-cols-1"
-                              : vehicle.routes.length === 2
-                              ? "grid-cols-1 sm:grid-cols-2"
-                              : "grid-cols-1 sm:grid-cols-3"
-                          }`}>
-                            {vehicle.routes.map((rt, idx) => {
-                              const isSelected =
-                                activeRoute.from.toLowerCase() === rt.from.toLowerCase() &&
-                                activeRoute.to.toLowerCase() === rt.to.toLowerCase();
-
-                              return (
-                                <button
-                                  key={idx}
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleSelectRoute(vehicle.id, rt);
-                                  }}
-                                  className={`w-full inline-flex items-center justify-center gap-1.5 text-[10.5px] sm:text-[11px] font-bold px-3 py-2 rounded-xl border transition-all cursor-pointer ${
-                                    isSelected
-                                      ? "bg-[#200B3B] text-white border-[#200B3B] ring-2 ring-[#E91E63]/40 shadow-sm"
-                                      : "bg-white text-[#200B3B] border-purple-200 hover:bg-purple-50 hover:border-purple-300 shadow-2xs"
-                                  }`}
-                                  title={`Select route: ${rt.from} → ${rt.to}`}
-                                >
-                                  <MapPin size={11} className={`flex-shrink-0 ${isSelected ? "text-[#FF4FA3]" : "text-[#E91E63]"}`} />
-                                  <span className="whitespace-nowrap truncate">
-                                    {rt.from} <span className={`font-black ${isSelected ? "text-[#FF4FA3]" : "text-[#E91E63]"}`}>➔</span> {rt.to}
-                                  </span>
-                                  {isSelected && (
-                                    <span className="flex-shrink-0 font-black text-[#FF4FA3] ml-0.5">✓</span>
-                                  )}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      )}
                     </div>
                   </div>
                 );

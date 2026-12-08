@@ -310,12 +310,203 @@ export const getPackagePublicGallery = (
 
 // VEHICLES
 // PUBLIC - active vehicles for frontend
-export const getAllVehicles = () => {
-  return axiosInstance.get("/vehicles");
+export type VehicleServiceMode = "vehicle-rental" | "regular-route";
+
+export interface BackendVehicleImage {
+  id?: number;
+  vehicle_id?: number;
+  image?: string;
+  image_url?: string;
+  url?: string;
+  secure_url?: string;
+  image_public_id?: string;
+  display_order?: number;
+}
+
+export interface BackendVehicleRentalInfo {
+  id: number;
+  rental_type?: string; // "ONE_WAY" | "ROUND_TRIP" | "PRIVATE"
+  from_location?: string;
+  to_location?: string;
+  price?: number | string;
+  status?: string;
+  available_from?: string | null;
+  available_to?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface BackendVehicleRouteInfo {
+  id: number;
+  from_location?: string;
+  to_location?: string;
+  start_time?: string | null;
+  end_time?: string | null;
+  price?: number | string | null;
+  status?: string;
+  available_from?: string | null;
+  available_to?: string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface BackendVehicleSeat {
+  id: number;
+  rental_route_vehicle_id: number;
+  travel_date: string;
+  seat_name: string;
+  price: number | string;
+  is_booked: boolean;
+  is_held?: boolean;
+  held_until?: string | null;
+  held_by?: number | string | null;
+  created_at?: string;
+  updated_at?: string;
+}
+
+export interface BackendRentalRouteVehicle {
+  id: number;
+  vehicle_id: number;
+  route_id?: number | null;
+  rental_id?: number | null;
+  status?: string;
+  total_seats_count?: number | string | null;
+  available_seats_count?: number | string | null;
+  total_capacity?: number | string | null;
+  price?: number | string | null;
+  rental?: BackendVehicleRentalInfo | null;
+  route?: BackendVehicleRouteInfo | null;
+  seats?: BackendVehicleSeat[];
+}
+
+export interface BackendVehicleRecord {
+  id: number | string;
+  name?: string;
+  title?: string;
+  slug?: string;
+  vehicle_type?: string;
+  fuel_type?: string;
+  capacity?: number | string;
+  bags_per_person?: number | string;
+  max_luggage_kg?: number | string | null;
+  description?: string | null;
+  display_order?: number;
+  status?: string;
+  created_at?: string;
+  updated_at?: string;
+  images?: Array<string | BackendVehicleImage>;
+  rental_route_vehicles?: BackendRentalRouteVehicle[];
+  [key: string]: any;
+}
+
+export const getAllVehicles = (params?: any) => {
+  return axiosInstance.get("/vehicles", { params });
 };
+
+/**
+ * Fetch all active vehicle pages and split by service mode:
+ * - "vehicle-rental": vehicles with rental_route_vehicles[].rental (or legacy vehicles without routes)
+ * - "regular-route": vehicles with rental_route_vehicles[].route
+ */
+export const getVehiclesByServiceMode = async (
+  mode: VehicleServiceMode
+): Promise<BackendVehicleRecord[]> => {
+  const firstRes = await getAllVehicles({ page: 1 });
+  const firstPage = firstRes.data?.data;
+  const firstItems: BackendVehicleRecord[] = Array.isArray(firstPage?.data)
+    ? firstPage.data
+    : Array.isArray(firstPage)
+    ? firstPage
+    : Array.isArray(firstRes.data)
+    ? firstRes.data
+    : [];
+
+  let allVehicles = [...firstItems];
+  const lastPage = Number(firstPage?.last_page || 1);
+  if (lastPage > 1) {
+    const pageRequests = [];
+    for (let p = 2; p <= lastPage; p++) {
+      pageRequests.push(getAllVehicles({ page: p }));
+    }
+    const pageResponses = await Promise.all(pageRequests);
+    pageResponses.forEach((res) => {
+      const items = res.data?.data?.data ?? res.data?.data ?? [];
+      if (Array.isArray(items)) {
+        allVehicles = allVehicles.concat(items);
+      }
+    });
+  }
+
+  return allVehicles.filter((vehicle) => {
+    const rrvList = Array.isArray(vehicle.rental_route_vehicles)
+      ? vehicle.rental_route_vehicles
+      : [];
+
+    if (mode === "regular-route") {
+      return rrvList.some(
+        (rrv) =>
+          rrv &&
+          rrv.route !== null &&
+          rrv.route !== undefined &&
+          (!rrv.status || rrv.status.toUpperCase() === "ACTIVE") &&
+          (!rrv.route.status || rrv.route.status.toUpperCase() === "ACTIVE")
+      );
+    }
+
+    // "vehicle-rental"
+    const hasRental = rrvList.some(
+      (rrv) =>
+        rrv &&
+        rrv.rental !== null &&
+        rrv.rental !== undefined &&
+        (!rrv.status || rrv.status.toUpperCase() === "ACTIVE") &&
+        (!rrv.rental.status || rrv.rental.status.toUpperCase() === "ACTIVE")
+    );
+    const hasRoute = rrvList.some((rrv) => rrv && rrv.route !== null && rrv.route !== undefined);
+    // Include vehicles with active rental entries, or legacy vehicles with no route/rental assignments yet
+    return hasRental || (!hasRoute && rrvList.length === 0);
+  });
+};
+
+export const getVehicleRentals = () => getVehiclesByServiceMode("vehicle-rental");
+
+export const getRegularRouteVehicles = () => getVehiclesByServiceMode("regular-route");
 
 export const getVehicleById = (id: number | string) => {
   return axiosInstance.get(`/vehicles/${id}`);
+};
+
+const vehicleDetailCache = new Map<string, BackendVehicleRecord>();
+
+export const getCachedVehicleDetail = (id: number | string): BackendVehicleRecord | undefined => {
+  return vehicleDetailCache.get(String(id));
+};
+
+export const setCachedVehicleDetail = (id: number | string, data: BackendVehicleRecord) => {
+  if (data) {
+    vehicleDetailCache.set(String(id), data);
+  }
+};
+
+export const prefetchVehicleDetails = async (ids: Array<number | string>) => {
+  const uniqueIds = Array.from(new Set(ids.map((id) => String(id)))).filter(
+    (id) => id && !vehicleDetailCache.has(id)
+  );
+  if (uniqueIds.length === 0) return;
+
+  await Promise.allSettled(
+    uniqueIds.map(async (id) => {
+      try {
+        const res = await getVehicleById(id);
+        const detail = res?.data?.data || res?.data;
+        if (detail && detail.id) {
+          vehicleDetailCache.set(id, detail);
+        }
+      } catch {
+        // Ignore background prefetch errors
+      }
+    })
+  );
 };
 
 

@@ -403,7 +403,7 @@ const THTTAIAssistance: React.FC = () => {
         onClick={() => setIsOpen((prev) => !prev)}
         aria-label="Ask THTT AI Assistance"
         title="Ask THTT AI Assistance"
-        className="fixed bottom-12 right-5 z-50 w-28 h-28 bg-transparent hover:scale-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
+        className="fixed bottom-4 right-3 md:bottom-12 md:right-5 z-50 w-[72px] h-[72px] md:w-28 md:h-28 bg-transparent hover:scale-110 active:scale-95 transition-all cursor-pointer flex items-center justify-center"
       >
         <img
           src="/Ask_THTT_Assistance.png"

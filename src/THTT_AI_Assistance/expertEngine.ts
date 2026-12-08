@@ -616,15 +616,15 @@ function formatServiceOverviewSummary(
     const actionWord = isVisaOrPermit ? "Apply / Submit" : "Book";
     const stepDetails = isVisaOrPermit
       ? `**1. Choose Your Destination / Service:** Visit **${cfg.title}** on Trip Himalaya (${cfg.url}) and select the required country or document service.\n` +
-        `**2. Sign In / Register:** Log in to your Trip Himalaya account to start your application.\n` +
-        `**3. Submit Details & Documents:** Fill in the application form and prepare your required documents (passport, photos, financial/employment proof as applicable).\n` +
-        `**4. Pay Online:** Complete the processing fee via **eSewa, Khalti, or Pay Later**.\n` +
-        `**5. Verification & Updates:** Our **${team.name}** (**+977-${team.phone}** | **${team.email}**) reviews your file and guides you through submission.`
+      `**2. Sign In / Register:** Log in to your Trip Himalaya account to start your application.\n` +
+      `**3. Submit Details & Documents:** Fill in the application form and prepare your required documents (passport, photos, financial/employment proof as applicable).\n` +
+      `**4. Pay Online:** Complete the processing fee via **eSewa, Khalti, or Pay Later**.\n` +
+      `**5. Verification & Updates:** Our **${team.name}** (**+977-${team.phone}** | **${team.email}**) reviews your file and guides you through submission.`
       : `**1. Browse & Select:** Open **${cfg.title}** on Trip Himalaya (${cfg.url}) and pick your preferred option, dates, or package.\n` +
-        `**2. Sign In / Register:** Log in to your Trip Himalaya account (or create one in seconds).\n` +
-        `**3. Fill Booking Details:** Click **Book Now** / **Get Book** and enter your travel dates, guest count, and contact details.\n` +
-        `**4. Choose Payment Method:** Pay securely via **eSewa, Khalti, or Pay Later**.\n` +
-        `**5. Confirmation & Support:** Receive booking confirmation directly, or reach our **${team.name}** at **+977-${team.phone}** (**${team.email}**) for custom requests.`;
+      `**2. Sign In / Register:** Log in to your Trip Himalaya account (or create one in seconds).\n` +
+      `**3. Fill Booking Details:** Click **Book Now** / **Get Book** and enter your travel dates, guest count, and contact details.\n` +
+      `**4. Choose Payment Method:** Pay securely via **eSewa, Khalti, or Pay Later**.\n` +
+      `**5. Confirmation & Support:** Receive booking confirmation directly, or reach our **${team.name}** at **+977-${team.phone}** (**${team.email}**) for custom requests.`;
 
     return {
       role: "assistant",
@@ -1260,163 +1260,163 @@ export function answerQuestion(
     }
   }
 
-function parseNumericValue(raw: unknown): number | null {
-  if (!raw) return null;
-  const num = Number(String(raw).replace(/[^0-9.]/g, ""));
-  return Number.isFinite(num) && num > 0 ? num : null;
-}
-
-function handleComparisonOrBestQuery(
-  query: string,
-  contextDoc: KnowledgeDocument | null,
-  chatHistory: ChatMessage[]
-): Omit<ChatMessage, "id" | "timestamp"> | null {
-  const norm = normalizeText(query);
-  const isCompare = /\b(compare|comparison|difference|differences|versus|vs)\b/.test(norm);
-  const isBestPick =
-    /\b(which\s+(?:one|package|tour|trek|hotel|vehicle|visa|option|service)\s+is\s+(?:best|better|cheaper|cheapest|affordable|shortest|longest|recommended))\b/.test(
-      norm
-    ) ||
-    (/\b(among|between|out of)\b/.test(norm) && /\b(best|better|recommend|choose|pick)\b/.test(norm));
-
-  if (!isCompare && !isBestPick) return null;
-
-  const docsToCompare: KnowledgeDocument[] = [];
-  const addDoc = (d: KnowledgeDocument | undefined | null) => {
-    if (!d || d.sourceType === "live_dom") return;
-    if (!docsToCompare.some((existing) => existing.id === d.id)) {
-      docsToCompare.push(d);
-    }
-  };
-
-  // 1. Check if query explicitly names 2+ items/services separated by "and" / "vs" / "or"
-  if (/\b(and|vs|versus|or)\b/.test(norm)) {
-    const cleaned = norm
-      .replace(/^(compare|comparison of|difference between|which is better|which is best|between)\s+/i, "")
-      .trim();
-    const parts = cleaned
-      .split(/\b(?:and|vs|versus|or)\b/)
-      .map((p) => p.trim())
-      .filter((p) => p.length >= 3);
-    if (parts.length >= 2) {
-      for (const part of parts.slice(0, 4)) {
-        const partHits = vectorDb.search(part, 3);
-        const preferred = partHits.find((h) => h.doc.sourceType !== "live_dom" && h.score >= 0.25);
-        addDoc(preferred?.doc);
-      }
-    }
+  function parseNumericValue(raw: unknown): number | null {
+    if (!raw) return null;
+    const num = Number(String(raw).replace(/[^0-9.]/g, ""));
+    return Number.isFinite(num) && num > 0 ? num : null;
   }
 
-  // 2. If fewer than 2 explicit items matched, resolve from chatHistory / contextDoc / service category
-  if (docsToCompare.length < 2) {
-    let matchedCfg =
-      SERVICE_OVERVIEW_CONFIGS.find((c) => c.matchRegex.test(norm)) ||
-      (contextDoc?.sourceType === "service"
-        ? SERVICE_OVERVIEW_CONFIGS.find((c) => c.id === contextDoc.sourceId || c.url === contextDoc.url)
-        : undefined);
+  function handleComparisonOrBestQuery(
+    query: string,
+    contextDoc: KnowledgeDocument | null,
+    chatHistory: ChatMessage[]
+  ): Omit<ChatMessage, "id" | "timestamp"> | null {
+    const norm = normalizeText(query);
+    const isCompare = /\b(compare|comparison|difference|differences|versus|vs)\b/.test(norm);
+    const isBestPick =
+      /\b(which\s+(?:one|package|tour|trek|hotel|vehicle|visa|option|service)\s+is\s+(?:best|better|cheaper|cheapest|affordable|shortest|longest|recommended))\b/.test(
+        norm
+      ) ||
+      (/\b(among|between|out of)\b/.test(norm) && /\b(best|better|recommend|choose|pick)\b/.test(norm));
 
-    if (!matchedCfg) {
-      for (let i = chatHistory.length - 1; i >= 0 && !matchedCfg; i--) {
-        const msg = chatHistory[i];
-        if (msg.role === "assistant" && msg.sources) {
-          for (const src of msg.sources) {
-            matchedCfg = SERVICE_OVERVIEW_CONFIGS.find(
-              (c) => c.url === src.url || c.title === src.title
-            );
-            if (matchedCfg) break;
+    if (!isCompare && !isBestPick) return null;
+
+    const docsToCompare: KnowledgeDocument[] = [];
+    const addDoc = (d: KnowledgeDocument | undefined | null) => {
+      if (!d || d.sourceType === "live_dom") return;
+      if (!docsToCompare.some((existing) => existing.id === d.id)) {
+        docsToCompare.push(d);
+      }
+    };
+
+    // 1. Check if query explicitly names 2+ items/services separated by "and" / "vs" / "or"
+    if (/\b(and|vs|versus|or)\b/.test(norm)) {
+      const cleaned = norm
+        .replace(/^(compare|comparison of|difference between|which is better|which is best|between)\s+/i, "")
+        .trim();
+      const parts = cleaned
+        .split(/\b(?:and|vs|versus|or)\b/)
+        .map((p) => p.trim())
+        .filter((p) => p.length >= 3);
+      if (parts.length >= 2) {
+        for (const part of parts.slice(0, 4)) {
+          const partHits = vectorDb.search(part, 3);
+          const preferred = partHits.find((h) => h.doc.sourceType !== "live_dom" && h.score >= 0.25);
+          addDoc(preferred?.doc);
+        }
+      }
+    }
+
+    // 2. If fewer than 2 explicit items matched, resolve from chatHistory / contextDoc / service category
+    if (docsToCompare.length < 2) {
+      let matchedCfg =
+        SERVICE_OVERVIEW_CONFIGS.find((c) => c.matchRegex.test(norm)) ||
+        (contextDoc?.sourceType === "service"
+          ? SERVICE_OVERVIEW_CONFIGS.find((c) => c.id === contextDoc.sourceId || c.url === contextDoc.url)
+          : undefined);
+
+      if (!matchedCfg) {
+        for (let i = chatHistory.length - 1; i >= 0 && !matchedCfg; i--) {
+          const msg = chatHistory[i];
+          if (msg.role === "assistant" && msg.sources) {
+            for (const src of msg.sources) {
+              matchedCfg = SERVICE_OVERVIEW_CONFIGS.find(
+                (c) => c.url === src.url || c.title === src.title
+              );
+              if (matchedCfg) break;
+            }
           }
         }
       }
-    }
 
-    if (matchedCfg?.docType) {
-      let items = vectorDb.getDocsByType(matchedCfg.docType);
-      if (matchedCfg.packageFilter) items = items.filter(matchedCfg.packageFilter);
-      items.slice(0, 5).forEach(addDoc);
-    }
-  }
-
-  if (docsToCompare.length < 2) {
-    // Check last assistant message sources if it listed multiple items
-    for (let i = chatHistory.length - 1; i >= 0; i--) {
-      const msg = chatHistory[i];
-      if (msg.role === "assistant" && msg.sources && msg.sources.length >= 2) {
-        for (const src of msg.sources.slice(0, 5)) {
-          const found = vectorDb.getAllDocs().find((d) => d.title === src.title && d.sourceType !== "live_dom");
-          addDoc(found);
-        }
-        if (docsToCompare.length >= 2) break;
+      if (matchedCfg?.docType) {
+        let items = vectorDb.getDocsByType(matchedCfg.docType);
+        if (matchedCfg.packageFilter) items = items.filter(matchedCfg.packageFilter);
+        items.slice(0, 5).forEach(addDoc);
       }
     }
-  }
 
-  if (docsToCompare.length < 2) return null;
-
-  const lines = docsToCompare.slice(0, 5).map((d) => {
-    const meta = [
-      d.metadata.price ? `Price: ${d.metadata.price}` : "",
-      d.metadata.duration ? `Duration: ${d.metadata.duration}` : "",
-      d.metadata.location ? `Location: ${d.metadata.location}` : "",
-    ]
-      .filter(Boolean)
-      .join(" | ");
-    const hl = Array.isArray(d.metadata.highlights) && d.metadata.highlights.length > 0
-      ? ` — Highlights: ${(d.metadata.highlights as string[]).slice(0, 2).join(", ")}`
-      : "";
-    return `• **${d.title}**${meta ? ` (${meta})` : ""}${hl}`;
-  });
-
-  // Objective comparison insights strictly from available metadata
-  const insights: string[] = [];
-  const withPrices = docsToCompare
-    .map((d) => ({ doc: d, val: parseNumericValue(d.metadata.price) }))
-    .filter((x): x is { doc: KnowledgeDocument; val: number } => x.val !== null);
-  if (withPrices.length >= 2) {
-    withPrices.sort((a, b) => a.val - b.val);
-    if (withPrices[0].val !== withPrices[withPrices.length - 1].val) {
-      insights.push(
-        `• **Most Budget-Friendly:** **${withPrices[0].doc.title}** (${withPrices[0].doc.metadata.price})`
-      );
-      insights.push(
-        `• **More Comprehensive / Premium:** **${withPrices[withPrices.length - 1].doc.title}** (${withPrices[withPrices.length - 1].doc.metadata.price})`
-      );
+    if (docsToCompare.length < 2) {
+      // Check last assistant message sources if it listed multiple items
+      for (let i = chatHistory.length - 1; i >= 0; i--) {
+        const msg = chatHistory[i];
+        if (msg.role === "assistant" && msg.sources && msg.sources.length >= 2) {
+          for (const src of msg.sources.slice(0, 5)) {
+            const found = vectorDb.getAllDocs().find((d) => d.title === src.title && d.sourceType !== "live_dom");
+            addDoc(found);
+          }
+          if (docsToCompare.length >= 2) break;
+        }
+      }
     }
-  }
 
-  const withDurations = docsToCompare
-    .map((d) => ({ doc: d, val: parseNumericValue(d.metadata.duration) }))
-    .filter((x): x is { doc: KnowledgeDocument; val: number } => x.val !== null);
-  if (withDurations.length >= 2) {
-    withDurations.sort((a, b) => a.val - b.val);
-    if (withDurations[0].val !== withDurations[withDurations.length - 1].val) {
-      insights.push(
-        `• **Shortest / Quickest Option:** **${withDurations[0].doc.title}** (${withDurations[0].doc.metadata.duration})`
-      );
+    if (docsToCompare.length < 2) return null;
+
+    const lines = docsToCompare.slice(0, 5).map((d) => {
+      const meta = [
+        d.metadata.price ? `Price: ${d.metadata.price}` : "",
+        d.metadata.duration ? `Duration: ${d.metadata.duration}` : "",
+        d.metadata.location ? `Location: ${d.metadata.location}` : "",
+      ]
+        .filter(Boolean)
+        .join(" | ");
+      const hl = Array.isArray(d.metadata.highlights) && d.metadata.highlights.length > 0
+        ? ` — Highlights: ${(d.metadata.highlights as string[]).slice(0, 2).join(", ")}`
+        : "";
+      return `• **${d.title}**${meta ? ` (${meta})` : ""}${hl}`;
+    });
+
+    // Objective comparison insights strictly from available metadata
+    const insights: string[] = [];
+    const withPrices = docsToCompare
+      .map((d) => ({ doc: d, val: parseNumericValue(d.metadata.price) }))
+      .filter((x): x is { doc: KnowledgeDocument; val: number } => x.val !== null);
+    if (withPrices.length >= 2) {
+      withPrices.sort((a, b) => a.val - b.val);
+      if (withPrices[0].val !== withPrices[withPrices.length - 1].val) {
+        insights.push(
+          `• **Most Budget-Friendly:** **${withPrices[0].doc.title}** (${withPrices[0].doc.metadata.price})`
+        );
+        insights.push(
+          `• **More Comprehensive / Premium:** **${withPrices[withPrices.length - 1].doc.title}** (${withPrices[withPrices.length - 1].doc.metadata.price})`
+        );
+      }
     }
+
+    const withDurations = docsToCompare
+      .map((d) => ({ doc: d, val: parseNumericValue(d.metadata.duration) }))
+      .filter((x): x is { doc: KnowledgeDocument; val: number } => x.val !== null);
+    if (withDurations.length >= 2) {
+      withDurations.sort((a, b) => a.val - b.val);
+      if (withDurations[0].val !== withDurations[withDurations.length - 1].val) {
+        insights.push(
+          `• **Shortest / Quickest Option:** **${withDurations[0].doc.title}** (${withDurations[0].doc.metadata.duration})`
+        );
+      }
+    }
+
+    const insightBlock =
+      insights.length > 0
+        ? `\n\n**Quick Comparison Summary:**\n${insights.join("\n")}`
+        : "";
+
+    return {
+      role: "assistant",
+      text:
+        `**Side-by-Side Comparison (${docsToCompare.length} Options):**\n\n` +
+        `${lines.join("\n")}` +
+        `${insightBlock}\n\n` +
+        `Which one fits your **budget, travel dates, or interests** best? Ask me by name for the full itinerary and inclusions!`,
+      sources: docsToCompare.slice(0, 5).map((d) => ({
+        title: d.title,
+        category: d.category,
+        url: d.url,
+        price: d.metadata.price,
+        duration: d.metadata.duration,
+      })),
+      confidence: 95,
+    };
   }
-
-  const insightBlock =
-    insights.length > 0
-      ? `\n\n**Quick Comparison Summary:**\n${insights.join("\n")}`
-      : "";
-
-  return {
-    role: "assistant",
-    text:
-      `**Side-by-Side Comparison (${docsToCompare.length} Options):**\n\n` +
-      `${lines.join("\n")}` +
-      `${insightBlock}\n\n` +
-      `Which one fits your **budget, travel dates, or interests** best? Ask me by name for the full itinerary and inclusions!`,
-    sources: docsToCompare.slice(0, 5).map((d) => ({
-      title: d.title,
-      category: d.category,
-      url: d.url,
-      price: d.metadata.price,
-      duration: d.metadata.duration,
-    })),
-    confidence: 95,
-  };
-}
 
   // 1b. Handle comparison & "which one is best" queries across packages/services
   const comparisonReply = handleComparisonOrBestQuery(trimmed, contextDoc, chatHistory);
@@ -1590,9 +1590,100 @@ function handleComparisonOrBestQuery(
 
   // Check if query asks for full details or a specific sub-aspect / WH-question
   const asksSpecificAspect =
-    /(full\s+detail|detail|elaborate|explain|not\s+includ|includ|inlcud|exclud|exlcud|highlight|heighlight|highligt|hilight|itinerar|itenar|itener|roadmap|schedule|faq|polic|tier|pricing|requirement|document|where|how\s+much|how\s+long|how\s+far|how\s+safe|how\s+difficult|how\s+expensive|how\s+affordable|how\s+comfortable|how\s+accessible|how\s+convenient|how\s+popular|how\s+crowded|how\s+beautiful|how\s+soon|how\s+early|how\s+late|how\s+often)/.test(
+    /(full\s+detail|detail|elaborate|explain|not\s+includ|includ|inlcud|exclud|exlcud|highlight|heighlight|highligt|hilight|itinerar|itenar|itener|roadmap|schedule|faq|polic|tier|requirement|document|where|how\s+long|how\s+far|how\s+safe|how\s+difficult|how\s+expensive|how\s+affordable|how\s+comfortable|how\s+accessible|how\s+convenient|how\s+popular|how\s+crowded|how\s+beautiful|how\s+soon|how\s+early|how\s+late|how\s+often)/.test(
       normalizeText(trimmed)
     );
+
+  const asksSpecificSubSection =
+    /(not\s+includ|includ|inlcud|exclud|exlcud|highlight|heighlight|highligt|hilight|itinerar|itenar|itener|roadmap|schedule|faq|polic|requirement|document)/.test(
+      normalizeText(trimmed)
+    );
+
+  // If user asks about a service/package/vehicle/hotel/visa/insurance (e.g. "price of toyata", "details about 4wd suv")
+  // and multiple items of that same type match all specific terms, show all of them with their prices
+  if (
+    !asksSpecificSubSection &&
+    topHit.doc.sourceType !== "service" &&
+    topHit.doc.sourceType !== "company_info"
+  ) {
+    const queryLower = normalizeText(trimmed);
+    const genericWords = new Set([
+      "i", "need", "want", "give", "me", "the", "of", "for", "a", "an", "is", "are", "what",
+      "price", "prices", "cost", "rate", "rates", "fee", "fees", "how", "much", "details",
+      "detail", "info", "information", "vehicle", "vehicles", "package", "packages", "hotel",
+      "hotels", "service", "services", "tour", "tours", "trek", "trekking", "show", "all",
+      "list", "please", "can", "you", "tell", "about", "book", "booking", "available", "provide",
+    ]);
+    const entityTerms = queryLower
+      .split(/\s+/)
+      .filter((w) => w.length >= 2 && !genericWords.has(w));
+
+    const sameTypeDocs = vectorDb.getDocsByType(topHit.doc.sourceType);
+    let matchedDocs =
+      entityTerms.length > 0
+        ? sameTypeDocs.filter((doc) => {
+          const titleAndCat = `${doc.title} ${doc.category}`.toLowerCase();
+          return entityTerms.every((term) => titleAndCat.includes(term));
+        })
+        : hits
+          .filter((h) => h.doc.sourceType === topHit.doc.sourceType && h.score >= MIN_CONFIDENCE_SCORE)
+          .map((h) => h.doc);
+
+    if (matchedDocs.length <= 1 && entityTerms.length > 0) {
+      const contentMatched = sameTypeDocs.filter((doc) => {
+        const fullText = `${doc.title} ${doc.category} ${doc.content}`.toLowerCase();
+        return entityTerms.every((term) => fullText.includes(term));
+      });
+      if (contentMatched.length > matchedDocs.length) {
+        matchedDocs = contentMatched;
+      }
+    }
+
+    if (matchedDocs.length > 1) {
+      // Prioritize items that have an explicit price over "On Request"
+      const sortedDocs = [...matchedDocs].sort((a, b) => {
+        const aHasPrice = a.metadata.price && a.metadata.price !== "On Request" ? 1 : 0;
+        const bHasPrice = b.metadata.price && b.metadata.price !== "On Request" ? 1 : 0;
+        return bHasPrice - aHasPrice;
+      });
+      const displayDocs = sortedDocs.slice(0, 10);
+      const listLines = displayDocs
+        .map((doc) => {
+          const priceLabel = doc.metadata.price || "On Request";
+          const durationPart = doc.metadata.duration ? ` • ${doc.metadata.duration}` : "";
+          return `• **${doc.title}** (${doc.category}) — **Price:** ${priceLabel}${durationPart}`;
+        })
+        .join("\n");
+
+      return {
+        role: "assistant",
+        text:
+          `I found **${matchedDocs.length}** matching options:\n\n` +
+          `${listLines}\n\n` +
+          `You can book any of these directly on our website using eSewa, Khalti, or Pay Later after logging in.`,
+        sources: displayDocs.map((doc) => ({
+          title: doc.title,
+          category: doc.category,
+          url: doc.url,
+          price: doc.metadata.price,
+          duration: doc.metadata.duration,
+        })),
+        suggestedActions: [
+          {
+            label: "Request Quote / Inquiry",
+            type: "open_lead_form",
+            value: team.name,
+          },
+          {
+            label: "Ask on WhatsApp",
+            type: "whatsapp",
+            value: `Hello Trip Himalaya (${team.name})! I would like more details about: ${displayDocs.map((d) => d.title).join(", ")}`,
+          },
+        ],
+        confidence: 95,
+      };
+    }
+  }
 
   // Return ONLY the top matching item so unrelated items (e.g. Tourist Visa when asking Student Visa) don't leak in
   const topDoc = topHit.doc;

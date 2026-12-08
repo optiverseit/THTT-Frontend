@@ -390,7 +390,6 @@ const DashboardUserDetails: React.FC<DashboardUserDetailsProps> = ({ user, onUpd
                   <div className="flex flex-wrap items-center gap-2 mt-1.5"><span className="inline-flex items-center gap-1 text-[10px] font-black text-emerald-600 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full uppercase tracking-widest"><CheckCircle size={11} className="shrink-0" />Verified</span><span className="text-[10px] text-slate-400 font-medium">Number verified — cannot be changed</span></div>
                 </> : <>
                   {isEditing ? <input id="ud-phone" name="phone" type="tel" value={form.phone} onChange={handleChange} placeholder="9801234567" className={inputCls} /> : <div className="flex items-center gap-2 text-sm font-semibold text-slate-900"><Phone size={14} className="text-slate-400 shrink-0" /><span>{form.phone || "—"}</span></div>}
-                  {form.phone && <div className="flex items-center gap-2 mt-2"><button type="button" onClick={() => setIsOtpModalOpen(true)} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-gradient-to-r from-[#FF2A75] to-[#E91E63] text-white text-[10px] font-bold uppercase tracking-wider shadow shadow-pink-500/20 hover:brightness-110 active:scale-95 transition cursor-pointer"><Smartphone size={10} />Verify Now</button><span className="text-[10px] text-slate-400">Verify your number to secure your account.</span></div>}
                 </>}
               </div>
               <div>

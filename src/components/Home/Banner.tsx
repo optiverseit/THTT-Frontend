@@ -171,7 +171,7 @@ const Banner: React.FC = () => {
 
           {/* Left text — desktop only */}
           <div className="hidden md:flex flex-col justify-center max-w-2xl text-white -mt-20 md:-mt-32 lg:-mt-36">
-            <span className="text-xs sm:text-sm font-black tracking-widest uppercase text-pink-400 mb-2">
+            <span className="hidden text-xs sm:text-sm font-black tracking-widest uppercase text-pink-400 mb-2">
               Trip Himalaya Tours &amp; Travels • Airport, Kathmandu
             </span>
             <h1 className="text-4xl lg:text-5xl xl:text-6xl font-black leading-[1.15] tracking-tight">

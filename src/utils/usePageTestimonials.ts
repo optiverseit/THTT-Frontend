@@ -43,6 +43,9 @@ export const SERVICE_SLUG_TO_CMS_PAGE: Record<string, string> = {
 
   "vehicle-rental": "VEHICLE_RENTAL",
   "vehicle_rental": "VEHICLE_RENTAL",
+  "vehicle-service-rental": "VEHICLE_RENTAL",
+  "vehicle_service_rental": "VEHICLE_RENTAL",
+  "VEHICLE_SERVICE_RENTAL": "VEHICLE_RENTAL",
   "vehicles": "VEHICLE_RENTAL",
   "vehicle": "VEHICLE_RENTAL",
   "VEHICLE_RENTAL": "VEHICLE_RENTAL",

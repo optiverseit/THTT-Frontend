@@ -21,6 +21,7 @@ import {
   Trash2,
   Clock,
   Send,
+  Compass,
 } from "lucide-react";
 import THTTLogo from "../../assets/images/Logo.png";
 import { COUNTRY_CODES, isoToFlag } from "../../utils/countrycodes";
@@ -32,7 +33,9 @@ import {
   getVehicleById,
   getCachedVehicleDetail,
   setCachedVehicleDetail,
+  getTravelPurposes,
   type BackendVehicleSeat,
+  type BackendTravelPurpose,
 } from "../../api/BackendApi";
 
 export interface VehicleBookingItem {
@@ -145,6 +148,24 @@ const formatSeatDisplayName = (seatName: string): string => {
   return String(seatName || "").replace(/^S\d+-/i, "").trim() || String(seatName || "");
 };
 
+const calcInclusiveDays = (fromStr?: string, toStr?: string): number => {
+  if (!fromStr || !toStr || toStr < fromStr) return 1;
+  const [fy, fm, fd] = fromStr.split("-").map(Number);
+  const [ty, tm, td] = toStr.split("-").map(Number);
+  if (!fy || !fm || !fd || !ty || !tm || !td) return 1;
+  const fromUtc = Date.UTC(fy, fm - 1, fd);
+  const toUtc = Date.UTC(ty, tm - 1, td);
+  const diff = Math.round((toUtc - fromUtc) / 86400000) + 1;
+  return Math.min(90, Math.max(1, diff));
+};
+
+const addDaysToDateStr = (fromStr: string, days: number): string => {
+  const [fy, fm, fd] = fromStr.split("-").map(Number);
+  if (!fy || !fm || !fd) return "";
+  const dt = new Date(Date.UTC(fy, fm - 1, fd + Math.max(0, days - 1)));
+  return dt.toISOString().split("T")[0];
+};
+
 export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps> = ({
   item,
   isOpen,
@@ -164,11 +185,15 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
   const [bookingId, setBookingId] = useState<number | null>(null);
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const modalBodyRef = useRef<HTMLDivElement>(null);
+  const errorBannerRef = useRef<HTMLDivElement>(null);
 
   // Regular route seat selection state
   const [allRouteSeats, setAllRouteSeats] = useState<BackendVehicleSeat[]>([]);
   const [seatsLoading, setSeatsLoading] = useState(false);
   const [selectedSeatIds, setSelectedSeatIds] = useState<number[]>([]);
+  const [returnSelectedSeatIds, setReturnSelectedSeatIds] = useState<number[]>([]);
+  const [returnPassengersCount, setReturnPassengersCount] = useState(1);
   const [requestExtraSeats, setRequestExtraSeats] = useState(false);
   const [heldSeatsMap, setHeldSeatsMap] = useState<Record<string, SeatHoldEntry>>(() =>
     readActiveSeatHolds()
@@ -179,10 +204,19 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
   // Selected route string for this booking (e.g. "Kathmandu to Pokhara")
   const [selectedRoute, setSelectedRoute] = useState<string>("");
 
+  // Travel purpose state (required by backend when booking_type === "VEHICLE")
+  const [travelPurposes, setTravelPurposes] = useState<BackendTravelPurpose[]>([]);
+  const [selectedTravelPurposeId, setSelectedTravelPurposeId] = useState<string>("");
+  const [travelPurposesLoading, setTravelPurposesLoading] = useState(false);
+
   const vInfo = item?.vehicleRental;
   const isRegularRoute =
     vInfo?.serviceMode === "regular-route" || item?.type === "regular-route";
-  const tripType = isRegularRoute ? "Regular Route" : vInfo?.tripType || "One Way";
+  const tripType = isRegularRoute
+    ? vInfo?.tripType || "Regular Route"
+    : vInfo?.tripType || "One Way";
+  const isRegularRoundTrip = isRegularRoute && tripType.toLowerCase().includes("round");
+  const isRoundTrip = isRegularRoute ? isRegularRoundTrip : true;
   const isPrivateTrip = !isRegularRoute && tripType.toLowerCase() === "private";
   const totalSeats = Number(vInfo?.totalCapacity || vInfo?.totalSeats) || 10;
   const availableSeats = Number(vInfo?.availableSeats) || totalSeats;
@@ -286,27 +320,63 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       setFormError("");
       setUploadedFiles([]);
       setSelectedSeatIds([]);
+      setReturnSelectedSeatIds([]);
+      setReturnPassengersCount(1);
       setRequestExtraSeats(false);
       setAllRouteSeats([]);
       setPassengersCount(1);
       setRentalDays(1);
       // Initialize selected route from the item passed in (the user's selected route on the card)
       setSelectedRoute(vInfo?.selectedRoute || "");
+      setSelectedTravelPurposeId("");
+      const defaultFrom = vInfo?.availableFrom || "";
       setFormData({
         fullName: "",
         nationality: "",
         email: "",
         phoneCode: "+977",
         phone: "",
-        travelDateFrom: vInfo?.availableFrom || "",
-        travelDateTo: vInfo?.availableTo || "",
-        travelDate: vInfo?.availableFrom || "",
+        travelDateFrom: defaultFrom,
+        travelDateTo: !isRegularRoute ? defaultFrom : "",
+        travelDate: defaultFrom,
         pickupAddress: "",
         specialNotes: "",
         termsAgreed: false,
       });
     }
   }, [isOpen, item?.id, vInfo?.availableFrom, vInfo?.availableTo, vInfo?.selectedRoute]);
+
+  // Fetch active travel purposes when modal opens (required for VEHICLE bookings)
+  useEffect(() => {
+    if (!isOpen) return;
+    let cancelled = false;
+    setTravelPurposesLoading(true);
+    getTravelPurposes()
+      .then((res) => {
+        if (cancelled) return;
+        const raw = res?.data?.data ?? res?.data ?? [];
+        const list: BackendTravelPurpose[] = Array.isArray(raw) ? raw : [];
+        const active = list.filter(
+          (p) => !p.status || String(p.status).toUpperCase() === "ACTIVE"
+        );
+        const finalList = active.length > 0 ? active : list;
+        setTravelPurposes(finalList);
+        if (finalList.length > 0) {
+          setSelectedTravelPurposeId((prev) => prev || String(finalList[0].id));
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          console.error("Failed to fetch travel purposes:", err);
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setTravelPurposesLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen]);
 
   // Fetch live seat inventory for Regular Route Vehicles (instant from cache + silent background refresh)
   useEffect(() => {
@@ -433,6 +503,24 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       ? selectedSeatObjects.length
       : passengersCount;
 
+  const returnSeatDate = isRegularRoute && isRoundTrip ? formData.travelDateTo || "" : "";
+  const returnSeatsForDate =
+    isRegularRoute && isRoundTrip && returnSeatDate
+      ? allRouteSeats.filter((s) => s.travel_date === returnSeatDate)
+      : [];
+  const availableReturnSeatsForDate = returnSeatsForDate.filter(
+    (s) => !s.is_booked && !isSeatHeldByOther(s)
+  );
+  const returnSelectedSeatObjects = returnSeatsForDate.filter(
+    (s) => !s.is_booked && !isSeatHeldByOther(s) && returnSelectedSeatIds.includes(s.id)
+  );
+  const effectiveReturnPassengersCount =
+    isRegularRoute && isRoundTrip
+      ? returnSelectedSeatObjects.length > 0
+        ? returnSelectedSeatObjects.length
+        : returnPassengersCount
+      : 0;
+
   // ── Dynamic price based on currently selected route ──────────────────────────
   // Mirrors the multiplier logic in VehicleRentalDetailContent.getVehiclePrice()
   const getRoutePrice = (routeStr: string): number => {
@@ -474,16 +562,33 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     isRegularRoute && selectedSeatObjects.length > 0
       ? Number(selectedSeatObjects[0].price || 0)
       : isRegularRoute && seatsForSelectedDate.length > 0
-      ? Number(seatsForSelectedDate[0].price || 0)
-      : getRoutePrice(selectedRoute);
+        ? Number(seatsForSelectedDate[0].price || 0)
+        : getRoutePrice(selectedRoute);
+
+  const returnBasePriceNum =
+    isRegularRoute && returnSelectedSeatObjects.length > 0
+      ? Number(returnSelectedSeatObjects[0].price || 0) || basePriceNum
+      : isRegularRoute && returnSeatsForDate.length > 0
+        ? Number(returnSeatsForDate[0].price || 0) || basePriceNum
+        : basePriceNum;
+
+  const outboundRegularNpr =
+    selectedSeatObjects.length > 0
+      ? selectedSeatObjects.reduce((sum, s) => sum + (Number(s.price) || basePriceNum), 0)
+      : basePriceNum * passengersCount;
+
+  const returnRegularNpr =
+    isRegularRoute && isRoundTrip
+      ? returnSelectedSeatObjects.length > 0
+        ? returnSelectedSeatObjects.reduce((sum, s) => sum + (Number(s.price) || returnBasePriceNum), 0)
+        : returnBasePriceNum * returnPassengersCount
+      : 0;
 
   // For Vehicle Rental: price is calculated PER DAY (not per person)
-  // For Regular Route: price is calculated PER PERSON (selected seats or passenger count)
+  // For Regular Route: price is calculated PER PERSON / PER SEAT (One Way = Travel leg, Round Trip = Travel + Return legs)
   const totalNpr = !isRegularRoute
     ? basePriceNum * Math.max(1, rentalDays)
-    : selectedSeatObjects.length > 0
-    ? selectedSeatObjects.reduce((sum, s) => sum + (Number(s.price) || basePriceNum), 0)
-    : basePriceNum * passengersCount;
+    : outboundRegularNpr + returnRegularNpr;
 
   const unitPriceFormatted = displayPrice(
     basePriceNum,
@@ -552,27 +657,47 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     setUploadedFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const showFieldError = (message: string, selector?: string) => {
+    setFormError(message);
+    requestAnimationFrame(() => {
+      const container = modalBodyRef.current;
+      const target = selector ? container?.querySelector<HTMLElement>(selector) : null;
+      const scrollTarget = target || errorBannerRef.current;
+      if (scrollTarget) {
+        scrollTarget.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+      if (
+        target &&
+        (target instanceof HTMLInputElement ||
+          target instanceof HTMLSelectElement ||
+          target instanceof HTMLTextAreaElement)
+      ) {
+        target.focus({ preventScroll: true });
+      }
+    });
+  };
+
   const handleSubmitForm = async (e: React.FormEvent) => {
     e.preventDefault();
 
     const trimmedName = formData.fullName.trim();
     if (!trimmedName || trimmedName.length < 2) {
-      setFormError("Please enter your full name (at least 2 characters).");
+      showFieldError("Please enter your full name (at least 2 characters).", '[name="fullName"]');
       return;
     }
     if (!formData.nationality.trim()) {
-      setFormError("Please enter your nationality.");
+      showFieldError("Please enter your nationality.", '[name="nationality"]');
       return;
     }
     const trimmedEmail = formData.email.trim();
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!trimmedEmail || !emailRegex.test(trimmedEmail)) {
-      setFormError("Please enter a valid email address.");
+      showFieldError("Please enter a valid email address.", '[name="email"]');
       return;
     }
     const phoneDigits = formData.phone.replace(/\D/g, "");
     if (!formData.phone.trim() || phoneDigits.length < 7 || phoneDigits.length > 15) {
-      setFormError("Please enter a valid phone/WhatsApp number (7 to 15 digits).");
+      showFieldError("Please enter a valid phone/WhatsApp number (7 to 15 digits).", '[name="phone"]');
       return;
     }
 
@@ -580,66 +705,102 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       formData.travelDateFrom || formData.travelDate;
 
     if (!effectiveStartDate) {
-      setFormError("Please select your travel date (From).");
+      showFieldError("Please select your travel date.", '[name="travelDateFrom"]');
       return;
     }
 
     const todayStr = new Date().toISOString().split("T")[0];
     if (effectiveStartDate < todayStr) {
-      setFormError("Travel date cannot be in the past.");
+      showFieldError("Travel date cannot be in the past.", '[name="travelDateFrom"]');
       return;
     }
 
     if (vInfo?.availableFrom && effectiveStartDate < vInfo.availableFrom) {
-      setFormError(`Selected travel date must be on or after ${vInfo.availableFrom}.`);
+      showFieldError(`Selected travel date must be on or after ${vInfo.availableFrom}.`, '[name="travelDateFrom"]');
       return;
     }
     if (vInfo?.availableTo && effectiveStartDate > vInfo.availableTo) {
-      setFormError(`Selected travel date must be on or before ${vInfo.availableTo}.`);
+      showFieldError(`Selected travel date must be on or before ${vInfo.availableTo}.`, '[name="travelDateFrom"]');
       return;
     }
 
-    if (formData.travelDateTo && formData.travelDateTo < effectiveStartDate) {
-      setFormError("Return date cannot be earlier than the departure date.");
+    if (isRegularRoundTrip && !formData.travelDateTo) {
+      showFieldError("Please select your Return Date for a Round Trip.", '[name="travelDateTo"]');
+      return;
+    }
+
+    if (isRoundTrip && formData.travelDateTo && formData.travelDateTo < effectiveStartDate) {
+      showFieldError(
+        isRegularRoute
+          ? "Return date cannot be earlier than the Travel Date."
+          : "Return date cannot be earlier than the departure date.",
+        '[name="travelDateTo"]'
+      );
       return;
     }
 
     if (isRegularRoute && seatsForSelectedDate.length > 0) {
       if (availableSeatsForDate.length > 0 && selectedSeatObjects.length === 0 && !requestExtraSeats) {
-        setFormError(
-          "Please select at least 1 available seat, or check 'Request additional seats' and describe your requirement in Special Notes."
+        showFieldError(
+          "Please select at least 1 available seat for Travel Date, or check 'Request additional seats' and describe your requirement in Special Notes.",
+          '[data-error-target="seats"]'
         );
         return;
       }
       if (availableSeatsForDate.length === 0 && !formData.specialNotes.trim()) {
-        setFormError(
-          "No seats are currently available for this date. Please leave a message in Special Notes / Description requesting the seats you need."
+        showFieldError(
+          "No seats are currently available for this Travel Date. Please leave a message in Special Notes / Description requesting the seats you need.",
+          '[name="specialNotes"]'
+        );
+        return;
+      }
+    }
+
+    if (isRegularRoute && isRoundTrip && returnSeatsForDate.length > 0) {
+      if (availableReturnSeatsForDate.length > 0 && returnSelectedSeatObjects.length === 0 && !requestExtraSeats) {
+        showFieldError(
+          "Please select at least 1 available seat for Return Date, or check 'Request additional seats'.",
+          '[data-error-target="return-seats"]'
+        );
+        return;
+      }
+      if (availableReturnSeatsForDate.length === 0 && !formData.specialNotes.trim()) {
+        showFieldError(
+          "No seats are currently available for the Return Date. Please leave a message in Special Notes / Description.",
+          '[name="specialNotes"]'
         );
         return;
       }
     }
 
     if (isRegularRoute && requestExtraSeats && !formData.specialNotes.trim()) {
-      setFormError(
-        "Please leave a message in Special Notes / Description specifying how many extra seats you need."
+      showFieldError(
+        "Please leave a message in Special Notes / Description specifying how many extra seats you need.",
+        '[name="specialNotes"]'
       );
       return;
     }
 
     if (!isPrivateTrip && (!isRegularRoute || seatsForSelectedDate.length === 0) && (passengersCount < 1 || passengersCount > maxSeatsSelectable)) {
-      setFormError(`Please select between 1 and ${maxSeatsSelectable} passenger(s).`);
+      showFieldError(`Please select between 1 and ${maxSeatsSelectable} passenger(s).`);
       return;
     }
 
     if (!formData.termsAgreed) {
-      setFormError(
-        "Please accept the terms and conditions to proceed."
+      showFieldError(
+        "Please accept the terms and conditions to proceed.",
+        '[name="termsAgreed"]'
       );
       return;
     }
 
+    if (!selectedTravelPurposeId) {
+      showFieldError("Please select a travel purpose.", '[name="travelPurposeId"]');
+      return;
+    }
+
     if (!item.id) {
-      setFormError("Vehicle information is missing.");
+      showFieldError("Vehicle information is missing.");
       return;
     }
 
@@ -680,8 +841,9 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
             const conflictIds = conflicted.map((c) => c.id);
             releaseMySeatHolds(conflictIds);
             setSelectedSeatIds((prev) => prev.filter((id) => !conflictIds.includes(id)));
-            setFormError(
-              `Seat(s) ${conflictNames} were just booked or held by another user. Please choose another available seat.`
+            showFieldError(
+              `Seat(s) ${conflictNames} were just booked or held by another user. Please choose another available seat.`,
+              '[data-error-target="seats"]'
             );
             setIsSubmitting(false);
             return;
@@ -691,11 +853,21 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
 
       const bookingData = new FormData();
       bookingData.append("booking_type", "VEHICLE");
+      bookingData.append("travel_purpose_id", String(Number(selectedTravelPurposeId)));
       bookingData.append("vehicle_id", String(Number(item.id)));
       bookingData.append("number_of_people", String(effectivePassengersCount));
       bookingData.append("start_date", effectiveStartDate);
-      if (formData.travelDateTo) {
+      if (isRoundTrip && formData.travelDateTo) {
         bookingData.append("end_date", formData.travelDateTo);
+        if (isRegularRoundTrip) {
+          bookingData.append("return_date", formData.travelDateTo);
+        }
+      }
+      if (isRegularRoute) {
+        bookingData.append("trip_type", isRegularRoundTrip ? "ROUND_TRIP" : "ONE_WAY");
+      }
+      if (isRegularRoundTrip) {
+        bookingData.append("return_number_of_people", String(effectiveReturnPassengersCount));
       }
       bookingData.append("frontend_total_amount", String(totalNpr));
       bookingData.append(
@@ -721,8 +893,9 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
         bookingData.append("rental_id", String(vInfo.rentalId));
       }
 
-      if (isRegularRoute && selectedSeatObjects.length > 0) {
-        selectedSeatObjects.forEach((seat, idx) => {
+      if (isRegularRoute && (selectedSeatObjects.length > 0 || returnSelectedSeatObjects.length > 0)) {
+        const allBookedSeats = [...selectedSeatObjects, ...returnSelectedSeatObjects];
+        allBookedSeats.forEach((seat, idx) => {
           bookingData.append(`seat_ids[${idx}]`, String(seat.id));
           bookingData.append(`seat_names[${idx}]`, seat.seat_name);
         });
@@ -735,14 +908,22 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
           : "";
       const seatsTag =
         isRegularRoute && selectedSeatObjects.length > 0
-          ? ` [Selected Seats: ${selectedSeatObjects.map((s) => s.seat_name).join(", ")}]`
+          ? ` [Travel Seats: ${selectedSeatObjects.map((s) => s.seat_name).join(", ")}]`
+          : "";
+      const returnSeatsTag =
+        isRegularRoute && isRoundTrip && returnSelectedSeatObjects.length > 0
+          ? ` [Return Seats: ${returnSelectedSeatObjects.map((s) => s.seat_name).join(", ")}]`
+          : "";
+      const returnPaxTag =
+        isRegularRoute && isRoundTrip
+          ? ` [Travel Pax: ${effectivePassengersCount}] [Return Pax: ${effectiveReturnPassengersCount}]`
           : "";
       const extraSeatTag =
         isRegularRoute && (requestExtraSeats || availableSeatsForDate.length === 0)
           ? " [Extra Seat Request]"
           : "";
       const rentalDaysTag = !isRegularRoute ? ` [Rental Days: ${Math.max(1, rentalDays)}]` : "";
-      const notesBase = `[Service: ${serviceLabel}] [Route: ${selectedRoute || "Standard Route"}] [Trip Type: ${tripType}]${scheduleTag}${seatsTag}${extraSeatTag}${rentalDaysTag}`;
+      const notesBase = `[Service: ${serviceLabel}] [Route: ${selectedRoute || "Standard Route"}] [Trip Type: ${tripType}]${scheduleTag}${seatsTag}${returnSeatsTag}${returnPaxTag}${extraSeatTag}${rentalDaysTag}`;
       bookingData.append(
         "special_requests",
         formData.specialNotes.trim()
@@ -800,14 +981,29 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
               setAllRouteSeats(matched.seats);
             }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
 
-      setFormError(
-        err?.response?.data?.message ||
-        err?.response?.data?.errors?.number_of_people?.[0] ||
-        err?.message ||
-        "Failed to create booking. Please try again."
+      const backendErrors = err?.response?.data?.errors as Record<string, string[]> | undefined;
+      const firstErrorKey = backendErrors ? Object.keys(backendErrors)[0] : undefined;
+      const firstBackendFieldMsg = firstErrorKey ? backendErrors?.[firstErrorKey]?.[0] : undefined;
+      const errorSelectorMap: Record<string, string> = {
+        customer_name: '[name="fullName"]',
+        nationality: '[name="nationality"]',
+        customer_email: '[name="email"]',
+        customer_phone: '[name="phone"]',
+        start_date: '[name="travelDateFrom"]',
+        end_date: '[name="travelDateTo"]',
+        return_date: '[name="travelDateTo"]',
+        travel_purpose_id: '[name="travelPurposeId"]',
+        special_requests: '[name="specialNotes"]',
+      };
+      showFieldError(
+        firstBackendFieldMsg ||
+          err?.response?.data?.message ||
+          err?.message ||
+          "Failed to create booking. Please try again.",
+        firstErrorKey ? errorSelectorMap[firstErrorKey] : undefined
       );
     } finally {
       setIsSubmitting(false);
@@ -1505,7 +1701,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
         )}
 
         {/* ── MODAL BODY SCROLLABLE ── */}
-        <div className="p-4 sm:p-5 overflow-y-auto">
+        <div ref={modalBodyRef} className="p-4 sm:p-5 overflow-y-auto">
           {currentStep === "payment" ? (
             /* =======================================================================
                PAYMENT METHOD VIEW (eSewa & Pay Later)
@@ -1707,9 +1903,9 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
             /* =======================================================================
                VEHICLE RENTAL BOOKING FORM — EXACT PREVIOUS INPUT ARRANGEMENT
                ======================================================================= */
-            <form onSubmit={handleSubmitForm} className="space-y-4">
+            <form noValidate onSubmit={handleSubmitForm} className="space-y-4">
               {formError && (
-                <div className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-start gap-2">
+                <div ref={errorBannerRef} className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-start gap-2">
                   <AlertCircle size={15} className="flex-shrink-0 text-red-500 mt-0.5" />
                   <span className="leading-snug">{formError}</span>
                 </div>
@@ -1734,8 +1930,8 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                           {vInfo?.startTime && vInfo?.endTime
                             ? `Time: ${vInfo.startTime} → ${vInfo.endTime}`
                             : vInfo?.startTime
-                            ? `Departure: ${vInfo.startTime}`
-                            : ""}
+                              ? `Departure: ${vInfo.startTime}`
+                              : ""}
                           {(vInfo?.startTime || vInfo?.endTime) && vInfo?.totalCapacity ? " · " : ""}
                           {vInfo?.totalCapacity ? `Total Capacity: ${vInfo.totalCapacity} Seats` : ""}
                         </span>
@@ -1853,11 +2049,12 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                 </div>
               </div>
 
-              {/* 4. Travel Date: From Required, To Optional */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {/* 4. Travel Date(s) */}
+              <div className={`grid grid-cols-1 ${isRoundTrip ? "sm:grid-cols-2" : ""} gap-3`}>
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
-                    Travel Date (From) <span className="text-[#E11D48]">*</span>
+                    {isRegularRoute ? "Travel Date" : "Travel Date (From)"}{" "}
+                    <span className="text-[#E11D48]">*</span>
                   </label>
                   <div className="relative">
                     <Calendar size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
@@ -1876,58 +2073,71 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                         const nextFrom = e.target.value;
                         releaseMySeatHolds();
                         setSelectedSeatIds([]);
-                        setFormData((prev) => {
-                          if (!isRegularRoute && nextFrom && prev.travelDateTo && prev.travelDateTo >= nextFrom) {
-                            const diff = Math.round((new Date(prev.travelDateTo).getTime() - new Date(nextFrom).getTime()) / 86400000) + 1;
-                            if (diff >= 1) setRentalDays(diff);
-                          }
-                          return {
-                            ...prev,
-                            travelDateFrom: nextFrom,
-                            travelDate: nextFrom,
-                          };
-                        });
+                        setReturnSelectedSeatIds([]);
+                        const currentTo = formData.travelDateTo;
+                        const nextTo = isRoundTrip && currentTo && nextFrom && currentTo < nextFrom ? nextFrom : currentTo;
+                        if (!isRegularRoute) {
+                          setRentalDays(calcInclusiveDays(nextFrom, nextTo));
+                        }
+                        setFormData((prev) => ({
+                          ...prev,
+                          travelDateFrom: nextFrom,
+                          travelDate: nextFrom,
+                          travelDateTo: isRoundTrip ? nextTo : "",
+                        }));
                       }}
                       className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
                     />
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold text-gray-700 mb-1">
-                    Travel Date (To) <span className="text-gray-400 font-normal">(Optional)</span>
-                  </label>
-                  <div className="relative">
-                    <Calendar size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
-                    <input
-                      type="date"
-                      name="travelDateTo"
-                      value={formData.travelDateTo || ""}
-                      min={formData.travelDateFrom || formData.travelDate || new Date().toISOString().split("T")[0]}
-                      max={vInfo?.availableTo || undefined}
-                      onChange={(e) => {
-                        const nextTo = e.target.value;
-                        setFormData((prev) => {
-                          const fromDate = prev.travelDateFrom || prev.travelDate;
-                          if (!isRegularRoute && fromDate && nextTo && nextTo >= fromDate) {
-                            const diff = Math.round((new Date(nextTo).getTime() - new Date(fromDate).getTime()) / 86400000) + 1;
-                            if (diff >= 1) setRentalDays(diff);
+                {isRoundTrip && (
+                  <div>
+                    <label className="block text-xs font-bold text-gray-700 mb-1">
+                      {isRegularRoute ? (
+                        <>
+                          Return Date <span className="text-[#E11D48]">*</span>
+                        </>
+                      ) : (
+                        <>
+                          Travel Date (To) <span className="text-gray-400 font-normal">(Optional)</span>
+                        </>
+                      )}
+                    </label>
+                    <div className="relative">
+                      <Calendar size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                      <input
+                        type="date"
+                        name="travelDateTo"
+                        required={isRegularRoundTrip}
+                        value={formData.travelDateTo || ""}
+                        min={formData.travelDateFrom || formData.travelDate || new Date().toISOString().split("T")[0]}
+                        max={vInfo?.availableTo || undefined}
+                        onChange={(e) => {
+                          const nextTo = e.target.value;
+                          const fromDate = formData.travelDateFrom || formData.travelDate;
+                          if (returnSelectedSeatIds.length > 0) {
+                            releaseMySeatHolds(returnSelectedSeatIds);
+                            setReturnSelectedSeatIds([]);
                           }
-                          return {
+                          if (!isRegularRoute) {
+                            setRentalDays(nextTo ? calcInclusiveDays(fromDate, nextTo) : 1);
+                          }
+                          setFormData((prev) => ({
                             ...prev,
                             travelDateTo: nextTo,
-                          };
-                        });
-                      }}
-                      className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
-                    />
+                          }));
+                        }}
+                        className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
+                      />
+                    </div>
                   </div>
-                </div>
+                )}
               </div>
 
               {/* Regular Route Live Seat Selection */}
               {isRegularRoute && (
-                <div className="bg-gray-50/90 border border-gray-200 rounded-xl p-3 sm:p-3.5 space-y-3">
+                <div data-error-target="seats" className="bg-gray-50/90 border border-gray-200 rounded-xl p-3 sm:p-3.5 space-y-3">
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div>
                       <span className="block text-xs font-bold text-[#200B3B]">
@@ -1937,8 +2147,8 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                         {seatsLoading
                           ? "Loading live seat availability..."
                           : seatsForSelectedDate.length > 0
-                          ? `${availableSeatsForDate.length} available of ${seatsForSelectedDate.length} seats`
-                          : "No individual seat map for this date"}
+                            ? `${availableSeatsForDate.length} available of ${seatsForSelectedDate.length} seats`
+                            : "No individual seat map for this date"}
                       </span>
                     </div>
 
@@ -2033,43 +2243,41 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                               isBooked
                                 ? `${formatSeatDisplayName(seat.seat_name)} — Booked`
                                 : isHeld
-                                ? `${formatSeatDisplayName(seat.seat_name)} — On Hold (5-minute lock by another user)`
-                                : `${formatSeatDisplayName(seat.seat_name)} — Available (${displayPrice(
+                                  ? `${formatSeatDisplayName(seat.seat_name)} — On Hold (5-minute lock by another user)`
+                                  : `${formatSeatDisplayName(seat.seat_name)} — Available (${displayPrice(
                                     Number(seat.price) || basePriceNum,
                                     selectedCurrency,
                                     nprPerOneDollar,
                                     nprPerOneINR
                                   )})`
                             }
-                            className={`px-2 py-2 rounded-xl border text-center transition-all ${
-                              isBooked
-                                ? "bg-red-50 border-red-300 text-red-600 cursor-not-allowed opacity-85"
-                                : isHeld
+                            className={`px-2 py-2 rounded-xl border text-center transition-all ${isBooked
+                              ? "bg-red-50 border-red-300 text-red-600 cursor-not-allowed opacity-85"
+                              : isHeld
                                 ? "bg-amber-100 border-amber-400 text-amber-800 cursor-not-allowed"
                                 : isSelected
-                                ? "bg-emerald-600 border-emerald-600 text-white shadow-sm cursor-pointer"
-                                : "bg-white border-purple-200 text-[#200B3B] hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer"
-                            }`}
+                                  ? "bg-emerald-600 border-emerald-600 text-white shadow-sm cursor-pointer"
+                                  : "bg-white border-purple-200 text-[#200B3B] hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer"
+                              }`}
                           >
                             <span className={`block text-xs font-extrabold leading-tight ${isBooked ? "line-through" : ""}`}>
                               {formatSeatDisplayName(seat.seat_name)}
                             </span>
                             <span
-                              className={`block text-[9px] font-semibold mt-0.5 ${
-                                isBooked
-                                  ? "text-red-500 font-bold"
-                                  : isHeld
+                              className={`block text-[9px] font-semibold mt-0.5 ${isBooked
+                                ? "text-red-500 font-bold"
+                                : isHeld
                                   ? "text-amber-700 font-bold"
                                   : isSelected
-                                  ? "text-emerald-100"
-                                  : "text-gray-500"
-                              }`}
+                                    ? "text-emerald-100"
+                                    : "text-gray-500"
+                                }`}
                             >
                               {isBooked
                                 ? "Booked"
                                 : isHeld
-                                ? "On Hold"
-                                : displayPrice(
+                                  ? "On Hold"
+                                  : displayPrice(
                                     Number(seat.price) || basePriceNum,
                                     selectedCurrency,
                                     nprPerOneDollar,
@@ -2111,6 +2319,106 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                 </div>
               )}
 
+              {/* Regular Route Return Date Live Seat Selection (when Round Trip) */}
+              {isRegularRoute && isRoundTrip && returnSeatDate && returnSeatsForDate.length > 0 && (
+                <div data-error-target="return-seats" className="bg-gray-50/90 border border-gray-200 rounded-xl p-3 sm:p-3.5 space-y-3">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div>
+                      <span className="block text-xs font-bold text-[#200B3B]">
+                        Select Return Seats ({returnSeatDate})
+                      </span>
+                      <span className="text-[10.5px] text-gray-500 font-medium">
+                        {`${availableReturnSeatsForDate.length} available of ${returnSeatsForDate.length} seats`}
+                      </span>
+                    </div>
+                    {returnSelectedSeatObjects.length > 0 && (
+                      <span className="text-[10.5px] font-extrabold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-full">
+                        Return: {returnSelectedSeatObjects.map((s) => formatSeatDisplayName(s.seat_name)).join(", ")}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-3 sm:grid-cols-4 md:grid-cols-5 gap-2 max-h-48 overflow-y-auto pr-1">
+                    {returnSeatsForDate.map((seat) => {
+                      const isBooked = Boolean(seat.is_booked);
+                      const isHeld = !isBooked && isSeatHeldByOther(seat);
+                      const isUnavailable = isBooked || isHeld;
+                      const isSelected = !isUnavailable && returnSelectedSeatIds.includes(seat.id);
+                      return (
+                        <button
+                          key={seat.id}
+                          type="button"
+                          disabled={isUnavailable}
+                          onClick={() => {
+                            if (isUnavailable) return;
+                            const freshHolds = readActiveSeatHolds();
+                            const existingHold = freshHolds[String(seat.id)];
+                            if (
+                              existingHold &&
+                              existingHold.expiresAt > Date.now() &&
+                              existingHold.holderId !== sessionHolderId
+                            ) {
+                              setHeldSeatsMap(freshHolds);
+                              setFormError(`Seat ${seat.seat_name} was just held by another user for 5 minutes.`);
+                              return;
+                            }
+                            if (returnSelectedSeatIds.includes(seat.id)) {
+                              releaseMySeatHolds([seat.id]);
+                              setReturnSelectedSeatIds((prev) => prev.filter((id) => id !== seat.id));
+                            } else {
+                              const updated = {
+                                ...freshHolds,
+                                [String(seat.id)]: {
+                                  holderId: sessionHolderId,
+                                  expiresAt: Date.now() + SEAT_HOLD_DURATION_MS,
+                                },
+                              };
+                              writeActiveSeatHolds(updated);
+                              setHeldSeatsMap(updated);
+                              setFormError("");
+                              setReturnSelectedSeatIds((prev) => [...prev, seat.id]);
+                            }
+                          }}
+                          className={`px-2 py-2 rounded-xl border text-center transition-all ${isBooked
+                            ? "bg-red-50 border-red-300 text-red-600 cursor-not-allowed opacity-85"
+                            : isHeld
+                              ? "bg-amber-100 border-amber-400 text-amber-800 cursor-not-allowed"
+                              : isSelected
+                                ? "bg-emerald-600 border-emerald-600 text-white shadow-sm cursor-pointer"
+                                : "bg-white border-purple-200 text-[#200B3B] hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer"
+                            }`}
+                        >
+                          <span className={`block text-xs font-extrabold leading-tight ${isBooked ? "line-through" : ""}`}>
+                            {formatSeatDisplayName(seat.seat_name)}
+                          </span>
+                          <span
+                            className={`block text-[9px] font-semibold mt-0.5 ${isBooked
+                              ? "text-red-500 font-bold"
+                              : isHeld
+                                ? "text-amber-700 font-bold"
+                                : isSelected
+                                  ? "text-emerald-100"
+                                  : "text-gray-500"
+                              }`}
+                          >
+                            {isBooked
+                              ? "Booked"
+                              : isHeld
+                                ? "On Hold"
+                                : displayPrice(
+                                  Number(seat.price) || returnBasePriceNum,
+                                  selectedCurrency,
+                                  nprPerOneDollar,
+                                  nprPerOneINR
+                                )}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               {/* Vehicle Rental: Per Day Option & Passenger Count */}
               {!isRegularRoute && (
                 <div className="bg-gray-50/90 border border-gray-200 rounded-xl p-3 sm:p-3.5 space-y-3">
@@ -2129,7 +2437,15 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                       <button
                         type="button"
                         disabled={rentalDays <= 1}
-                        onClick={() => setRentalDays((prev) => Math.max(1, prev - 1))}
+                        onClick={() => {
+                          const nextDays = Math.max(1, rentalDays - 1);
+                          setRentalDays(nextDays);
+                          const fromDate = formData.travelDateFrom || formData.travelDate;
+                          if (fromDate) {
+                            const nextTo = addDaysToDateStr(fromDate, nextDays);
+                            setFormData((prev) => ({ ...prev, travelDateTo: nextTo }));
+                          }
+                        }}
                         className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
                       >
                         −
@@ -2139,8 +2455,23 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                       </span>
                       <button
                         type="button"
-                        disabled={rentalDays >= 90}
-                        onClick={() => setRentalDays((prev) => Math.min(90, prev + 1))}
+                        disabled={(() => {
+                          if (rentalDays >= 90) return true;
+                          const fromDate = formData.travelDateFrom || formData.travelDate;
+                          if (fromDate && vInfo?.availableTo) {
+                            return addDaysToDateStr(fromDate, rentalDays + 1) > vInfo.availableTo;
+                          }
+                          return false;
+                        })()}
+                        onClick={() => {
+                          const nextDays = Math.min(90, rentalDays + 1);
+                          setRentalDays(nextDays);
+                          const fromDate = formData.travelDateFrom || formData.travelDate;
+                          if (fromDate) {
+                            const nextTo = addDaysToDateStr(fromDate, nextDays);
+                            setFormData((prev) => ({ ...prev, travelDateTo: nextTo }));
+                          }
+                        }}
                         className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
                       >
                         +
@@ -2187,7 +2518,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                   <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div className="flex-1 min-w-[200px]">
                       <label className="block text-xs font-bold text-gray-800">
-                        No. of Passengers (Seats)
+                        {isRoundTrip ? "No. of Passengers — Travel (Seats)" : "No. of Passengers (Seats)"}
                       </label>
                     </div>
 
@@ -2224,13 +2555,89 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                     </p>
                   )}
 
+                  {isRoundTrip && returnSeatsForDate.length === 0 && (
+                    <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-gray-200">
+                      <div className="flex-1 min-w-[200px]">
+                        <label className="block text-xs font-bold text-gray-800">
+                          No. of Passengers — Return (Seats)
+                        </label>
+                      </div>
+
+                      <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl p-1 shadow-2xs">
+                        <button
+                          type="button"
+                          disabled={returnPassengersCount <= 1}
+                          onClick={() => setReturnPassengersCount((prev) => Math.max(1, prev - 1))}
+                          className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <span className="w-8 text-center font-black text-sm text-[#200B3B]">
+                          {returnPassengersCount}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={returnPassengersCount >= maxSeatsSelectable}
+                          onClick={() => {
+                            if (returnPassengersCount < maxSeatsSelectable) {
+                              setReturnPassengersCount((prev) => prev + 1);
+                            }
+                          }}
+                          className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between pt-1.5 border-t border-gray-200 text-xs">
                     <span className="text-gray-600 font-medium text-[11px]">
-                      {unitPriceFormatted} × {passengersCount} passenger{passengersCount > 1 ? "s" : ""}:
+                      {isRoundTrip
+                        ? `Travel (${passengersCount}) + Return (${returnPassengersCount}) × ${unitPriceFormatted}:`
+                        : `${unitPriceFormatted} × ${passengersCount} passenger${passengersCount > 1 ? "s" : ""}:`}
                     </span>
                     <span className="font-extrabold text-[#E11D48] text-xs">
                       {totalPriceFormatted}
                     </span>
+                  </div>
+                </div>
+              )}
+
+              {/* Regular Route Round Trip Return Passengers (when outbound has seat map, but return date has no seat map) */}
+              {isRegularRoute && isRoundTrip && seatsForSelectedDate.length > 0 && returnSeatsForDate.length === 0 && (
+                <div className="bg-gray-50/90 border border-gray-200 rounded-xl p-3 sm:p-3.5">
+                  <div className="flex items-center justify-between gap-3 flex-wrap">
+                    <div className="flex-1 min-w-[200px]">
+                      <label className="block text-xs font-bold text-gray-800">
+                        No. of Passengers — Return (Seats)
+                      </label>
+                    </div>
+                    <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl p-1 shadow-2xs">
+                      <button
+                        type="button"
+                        disabled={returnPassengersCount <= 1}
+                        onClick={() => setReturnPassengersCount((prev) => Math.max(1, prev - 1))}
+                        className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
+                      >
+                        −
+                      </button>
+                      <span className="w-8 text-center font-black text-sm text-[#200B3B]">
+                        {returnPassengersCount}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={returnPassengersCount >= maxSeatsSelectable}
+                        onClick={() => {
+                          if (returnPassengersCount < maxSeatsSelectable) {
+                            setReturnPassengersCount((prev) => prev + 1);
+                          }
+                        }}
+                        className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
+                      >
+                        +
+                      </button>
+                    </div>
                   </div>
                 </div>
               )}
@@ -2266,6 +2673,40 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                     onChange={handleChange}
                     className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
                   />
+                </div>
+              </div>
+
+              {/* 5b. Travel Purpose (Required by backend for VEHICLE bookings) */}
+              <div>
+                <label className="block text-xs font-bold text-gray-700 mb-1">
+                  Travel Purpose <span className="text-[#E11D48]">*</span>
+                </label>
+                <div className="relative">
+                  <Compass size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
+                  <select
+                    name="travelPurposeId"
+                    required
+                    disabled={travelPurposesLoading}
+                    value={selectedTravelPurposeId}
+                    onChange={(e) => {
+                      setSelectedTravelPurposeId(e.target.value);
+                      if (formError) setFormError("");
+                    }}
+                    className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition disabled:opacity-60"
+                  >
+                    <option value="">
+                      {travelPurposesLoading
+                        ? "Loading travel purposes..."
+                        : travelPurposes.length === 0
+                          ? "No travel purposes available"
+                          : "Select travel purpose"}
+                    </option>
+                    {travelPurposes.map((purpose) => (
+                      <option key={purpose.id} value={String(purpose.id)}>
+                        {purpose.name}
+                      </option>
+                    ))}
+                  </select>
                 </div>
               </div>
 
@@ -2350,14 +2791,21 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
 
               {/* 8. Price / Estimated Total */}
               <div className="flex items-center justify-between bg-[#FAF8FF] border border-purple-100 rounded-xl px-4 py-3">
-                <div>
+                <div className="w-full">
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                     {!isRegularRoute
                       ? `Estimated Total (${rentalDays} Day${rentalDays > 1 ? "s" : ""} × ${unitPriceFormatted} / day)`
-                      : selectedSeatObjects.length > 0
-                      ? `Estimated Total (${selectedSeatObjects.length} Seat${selectedSeatObjects.length > 1 ? "s" : ""}: ${selectedSeatObjects.map((s) => formatSeatDisplayName(s.seat_name)).join(", ")})`
-                      : `Estimated Total (${effectivePassengersCount} Person${effectivePassengersCount > 1 ? "s" : ""} × ${unitPriceFormatted} / person)`}
+                      : isRoundTrip
+                        ? `Estimated Total (Round Trip · Travel + Return)`
+                        : selectedSeatObjects.length > 0
+                          ? `Estimated Total (One Way · ${selectedSeatObjects.length} Seat${selectedSeatObjects.length > 1 ? "s" : ""}: ${selectedSeatObjects.map((s) => formatSeatDisplayName(s.seat_name)).join(", ")})`
+                          : `Estimated Total (One Way · ${effectivePassengersCount} Person${effectivePassengersCount > 1 ? "s" : ""} × ${unitPriceFormatted} / seat)`}
                   </p>
+                  {isRegularRoute && isRoundTrip && (
+                    <p className="text-[11px] font-semibold text-gray-600 mt-0.5">
+                      Travel: {effectivePassengersCount} {selectedSeatObjects.length > 0 ? "seat(s)" : "person(s)"} ({displayPrice(outboundRegularNpr, selectedCurrency, nprPerOneDollar, nprPerOneINR)}) + Return: {effectiveReturnPassengersCount} {returnSelectedSeatObjects.length > 0 ? "seat(s)" : "person(s)"} ({displayPrice(returnRegularNpr, selectedCurrency, nprPerOneDollar, nprPerOneINR)})
+                    </p>
+                  )}
                   <p className="text-xl font-black text-[#2D1347]">{totalPriceFormatted}</p>
                 </div>
               </div>

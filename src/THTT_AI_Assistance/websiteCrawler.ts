@@ -330,6 +330,8 @@ const extractVehicleCrawlerInfo = (v: any) => {
 };
 
 class WebsiteCrawler {
+  // Paused by user request: set to true when background API crawling should run automatically.
+  private readonly autoCrawlEnabled = false;
   private isSyncing = false;
   private activeSyncPromise: Promise<SyncStatus> | null = null;
   private activePhase1Promise: Promise<void> | null = null;
@@ -376,24 +378,27 @@ class WebsiteCrawler {
       totalDocs: stats.totalDocs,
       lastSyncAt: cached.lastSyncAt,
     });
-    const cachedVehicles = vectorDb.getDocsByType("vehicle");
-    const hasStaleVehicleCache = cachedVehicles.some(
-      (doc) => doc.url?.startsWith("/vehicles/") || doc.metadata?.price === "On Request"
-    );
-    // Skip immediate crawl if cache is fresh (< 2 min old) and vehicle docs are up to date
-    const isCacheFresh =
-      !hasStaleVehicleCache &&
-      cached.count > 12 &&
-      cached.lastSyncAt &&
-      Date.now() - cached.lastSyncAt < VISIBILITY_SYNC_COOLDOWN_MS;
-    if (!isCacheFresh) {
-      void this.syncNow(hasStaleVehicleCache);
+    if (this.autoCrawlEnabled) {
+      const cachedVehicles = vectorDb.getDocsByType("vehicle");
+      const hasStaleVehicleCache = cachedVehicles.some(
+        (doc) => doc.url?.startsWith("/vehicles/") || doc.metadata?.price === "On Request"
+      );
+      // Skip immediate crawl if cache is fresh (< 2 min old) and vehicle docs are up to date
+      const isCacheFresh =
+        !hasStaleVehicleCache &&
+        cached.count > 12 &&
+        cached.lastSyncAt &&
+        Date.now() - cached.lastSyncAt < VISIBILITY_SYNC_COOLDOWN_MS;
+      if (!isCacheFresh) {
+        void this.syncNow(hasStaleVehicleCache);
+      }
+      this.startAutoSync();
     }
-    this.startAutoSync();
   }
 
   /** Ensures at least Phase-1 list data has populated the Vector DB before answering */
   async ensureReady(): Promise<void> {
+    if (!this.autoCrawlEnabled) return;
     if (vectorDb.getDocsByType("package").length > 0) return;
     try {
       if (this.activePhase1Promise) {
@@ -421,7 +426,7 @@ class WebsiteCrawler {
   }
 
   startAutoSync(): void {
-    if (this.timerId !== null || typeof window === "undefined") return;
+    if (!this.autoCrawlEnabled || this.timerId !== null || typeof window === "undefined") return;
     this.timerId = window.setInterval(() => {
       void this.syncNow(false);
     }, AUTO_SYNC_INTERVAL_MS);

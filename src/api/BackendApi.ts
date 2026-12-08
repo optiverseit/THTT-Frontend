@@ -403,6 +403,57 @@ export const getAllVehicles = (params?: any) => {
   return axiosInstance.get("/vehicles", { params });
 };
 
+let allVehiclesCache: { data: BackendVehicleRecord[]; expiresAt: number } | null = null;
+let allVehiclesInFlight: Promise<BackendVehicleRecord[]> | null = null;
+const VEHICLES_CACHE_TTL_MS = 15_000;
+
+const fetchAllActiveVehicles = async (): Promise<BackendVehicleRecord[]> => {
+  if (allVehiclesCache && Date.now() < allVehiclesCache.expiresAt) {
+    return allVehiclesCache.data;
+  }
+  if (allVehiclesInFlight) {
+    return allVehiclesInFlight;
+  }
+
+  allVehiclesInFlight = (async () => {
+    const firstRes = await getAllVehicles({ page: 1 });
+    const firstPage = firstRes.data?.data;
+    const firstItems: BackendVehicleRecord[] = Array.isArray(firstPage?.data)
+      ? firstPage.data
+      : Array.isArray(firstPage)
+      ? firstPage
+      : Array.isArray(firstRes.data)
+      ? firstRes.data
+      : [];
+
+    let allVehicles = [...firstItems];
+    const lastPage = Number(firstPage?.last_page || 1);
+    if (lastPage > 1) {
+      const pageRequests = [];
+      for (let p = 2; p <= lastPage; p++) {
+        pageRequests.push(getAllVehicles({ page: p }));
+      }
+      const pageResponses = await Promise.all(pageRequests);
+      pageResponses.forEach((res) => {
+        const items = res.data?.data?.data ?? res.data?.data ?? [];
+        if (Array.isArray(items)) {
+          allVehicles = allVehicles.concat(items);
+        }
+      });
+    }
+
+    allVehiclesCache = {
+      data: allVehicles,
+      expiresAt: Date.now() + VEHICLES_CACHE_TTL_MS,
+    };
+    return allVehicles;
+  })().finally(() => {
+    allVehiclesInFlight = null;
+  });
+
+  return allVehiclesInFlight;
+};
+
 /**
  * Fetch all active vehicle pages and split by service mode:
  * - "vehicle-rental": vehicles with rental_route_vehicles[].rental (or legacy vehicles without routes)
@@ -411,31 +462,7 @@ export const getAllVehicles = (params?: any) => {
 export const getVehiclesByServiceMode = async (
   mode: VehicleServiceMode
 ): Promise<BackendVehicleRecord[]> => {
-  const firstRes = await getAllVehicles({ page: 1 });
-  const firstPage = firstRes.data?.data;
-  const firstItems: BackendVehicleRecord[] = Array.isArray(firstPage?.data)
-    ? firstPage.data
-    : Array.isArray(firstPage)
-    ? firstPage
-    : Array.isArray(firstRes.data)
-    ? firstRes.data
-    : [];
-
-  let allVehicles = [...firstItems];
-  const lastPage = Number(firstPage?.last_page || 1);
-  if (lastPage > 1) {
-    const pageRequests = [];
-    for (let p = 2; p <= lastPage; p++) {
-      pageRequests.push(getAllVehicles({ page: p }));
-    }
-    const pageResponses = await Promise.all(pageRequests);
-    pageResponses.forEach((res) => {
-      const items = res.data?.data?.data ?? res.data?.data ?? [];
-      if (Array.isArray(items)) {
-        allVehicles = allVehicles.concat(items);
-      }
-    });
-  }
+  const allVehicles = await fetchAllActiveVehicles();
 
   return allVehicles.filter((vehicle) => {
     const rrvList = Array.isArray(vehicle.rental_route_vehicles)
@@ -474,6 +501,16 @@ export const getRegularRouteVehicles = () => getVehiclesByServiceMode("regular-r
 
 export const getVehicleById = (id: number | string) => {
   return axiosInstance.get(`/vehicles/${id}`);
+};
+
+export interface BackendTravelPurpose {
+  id: number;
+  name: string;
+  status?: string;
+}
+
+export const getTravelPurposes = () => {
+  return axiosInstance.get("/travel-purposes");
 };
 
 const vehicleDetailCache = new Map<string, BackendVehicleRecord>();

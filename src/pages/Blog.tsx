@@ -1,4 +1,4 @@
-﻿import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
+import React, { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { useSearchParams, Link } from "react-router-dom";
 import {
   Search,
@@ -26,6 +26,17 @@ import { getBlogUrl, slugify } from "../utils/slugUtils";
 import YouTubePlayer from "../components/blog/YouTubePlayer";
 import { usePageBackgrounds } from "../utils/usePageBackgrounds";
 import { HeroBackgroundSlider } from "../components/reusable";
+import {
+  allowBlogMockFallback,
+  extractBlogsList,
+  formatBlogDate,
+  formatViewCount,
+  getVideoViewCount,
+  incrementVideoViewCount,
+  isVideoBlog,
+  mapApiBlogToVideoPost,
+  resolveMediaUrl,
+} from "../utils/blogMediaUtils";
 
 // Re-export for backward compatibility
 export type { BlogPost };
@@ -46,21 +57,6 @@ export interface UnifiedBlogPost {
   content?: string;
   isLatestNews?: boolean;
 }
-
-const formatDate = (dateStr?: string): string => {
-  if (!dateStr) return "Recent";
-  try {
-    const d = new Date(dateStr);
-    if (isNaN(d.getTime())) return dateStr;
-    return d.toLocaleDateString("en-US", {
-      month: "short",
-      day: "numeric",
-      year: "numeric",
-    });
-  } catch {
-    return dateStr;
-  }
-};
 
 // ─── BLOG CARD ───────────────────────────────────────────────────────────────
 const BlogCard: React.FC<{ post: UnifiedBlogPost }> = ({ post }) => {
@@ -143,6 +139,10 @@ const VideoCard: React.FC<VideoCardProps> = ({ vlog, onPlay }) => (
       <img
         src={vlog.thumbnail}
         alt={vlog.title}
+        onError={(e) => {
+          (e.currentTarget as HTMLImageElement).src =
+            "https://images.unsplash.com/photo-1544735745-b81216c7ad8f?auto=format&fit=crop&q=80&w=1200";
+        }}
         className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
       />
       {/* Dark overlay */}
@@ -177,11 +177,10 @@ const VideoCard: React.FC<VideoCardProps> = ({ vlog, onPlay }) => (
           {vlog.date}
         </span>
       </div>
-      <h3
-        onClick={() => onPlay(vlog)}
-        className="font-extrabold text-[#2D1347] text-sm leading-snug line-clamp-2 mb-2 cursor-pointer hover:text-[#E91E63] transition-colors"
-      >
-        {vlog.title}
+      <h3 className="font-extrabold text-[#2D1347] text-sm leading-snug line-clamp-2 mb-2 hover:text-[#E91E63] transition-colors">
+        <Link to={`/watch/${vlog.id}`} state={{ videoData: vlog }}>
+          {vlog.title}
+        </Link>
       </h3>
       <p className="text-xs text-gray-500 line-clamp-2 mb-4 flex-grow">
         {vlog.description}
@@ -200,6 +199,7 @@ const VideoCard: React.FC<VideoCardProps> = ({ vlog, onPlay }) => (
         <div className="flex items-center gap-1">
           <Link
             to={`/watch/${vlog.id}`}
+            state={{ videoData: vlog }}
             title="Open Video Page"
             className="p-1.5 rounded-full hover:bg-gray-100 transition-colors text-gray-400 hover:text-[#E91E63]"
           >
@@ -325,15 +325,17 @@ const ReadSidebar: React.FC<ReadSidebarProps> = ({
 
 // ─── VIDEO SIDEBAR ────────────────────────────────────────────────────────────
 interface VideoSidebarProps {
+  videos: VideoPost[];
   onSwitchRead: () => void;
   onPlayVideo: (vlog: VideoPost) => void;
 }
 
 const VideoSidebar: React.FC<VideoSidebarProps> = ({
+  videos,
   onSwitchRead,
   onPlayVideo,
 }) => {
-  const recent = [...videoPosts]
+  const recent = [...videos]
     .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
     .slice(0, 3);
 
@@ -441,11 +443,31 @@ const Blog: React.FC = () => {
 
   // Live API states
   const [apiPosts, setApiPosts] = useState<UnifiedBlogPost[]>([]);
+  const [apiVideos, setApiVideos] = useState<VideoPost[]>(() =>
+    allowBlogMockFallback() ? videoPosts : []
+  );
   const [latestNewsPosts, setLatestNewsPosts] = useState<UnifiedBlogPost[]>([]);
   const [bannerBg, setBannerBg] = useState<string>("");
 
+  // Sync mode if URL search param changes externally
+  useEffect(() => {
+    const paramMode: BlogMode =
+      searchParams.get("mode") === "video" ? "video" : "read";
+    setMode(paramMode);
+  }, [searchParams]);
+
   // Interactive Video Player Modal State
   const [playingVideo, setPlayingVideo] = useState<VideoPost | null>(null);
+
+  const handlePlayVideo = useCallback((vlog: VideoPost) => {
+    const nextCount = incrementVideoViewCount(vlog.id, vlog.views);
+    const updatedViews = formatViewCount(nextCount);
+    const updatedVlog: VideoPost = { ...vlog, views: updatedViews };
+    setApiVideos((prev) =>
+      prev.map((item) => (item.id === vlog.id ? updatedVlog : item))
+    );
+    setPlayingVideo(updatedVlog);
+  }, []);
 
   // Keyword autocomplete state
   const [keywordSuggestions, setKeywordSuggestions] = useState<string[]>([]);
@@ -504,96 +526,83 @@ const Blog: React.FC = () => {
   const fetchAllBlogData = useCallback(async () => {
     setLoading(true);
     try {
-      // 1. Fetch main active blogs
+      // 1. Fetch main active blogs and separate into text/image blogs vs video blogs
       const blogsRes = await getBlogs();
-      let rawList: any[] = [];
-      if (Array.isArray(blogsRes.data?.data?.data)) {
-        rawList = blogsRes.data.data.data;
-      } else if (Array.isArray(blogsRes.data?.data)) {
-        rawList = blogsRes.data.data;
-      } else if (Array.isArray(blogsRes.data)) {
-        rawList = blogsRes.data;
-      }
+      const rawList = extractBlogsList(blogsRes);
 
-      if (rawList.length > 0) {
-        const parsed: UnifiedBlogPost[] = rawList.map((b: any) => {
-          const cleanSlug = b.slug && !/^\d+$/.test(String(b.slug).trim()) ? b.slug : "";
-          const finalSlug = cleanSlug || slugify(b.title) || String(b.id);
-          return {
-            id: b.id,
-            title: b.title,
-            slug: finalSlug,
+      const toUnifiedReadPost = (b: any): UnifiedBlogPost => {
+        const cleanSlug =
+          b.slug && !/^\d+$/.test(String(b.slug).trim()) ? b.slug : "";
+        const finalSlug = cleanSlug || slugify(b.title) || String(b.id);
+        return {
+          id: b.id,
+          title: b.title,
+          slug: finalSlug,
           category: b.category?.name || "Trekking",
           categoryId: b.category_id,
           image:
-            b.image ||
+            resolveMediaUrl(b.image) ||
             "https://images.unsplash.com/photo-1544735745-b81216c7ad8f?auto=format&fit=crop&q=80&w=1200",
-          date: formatDate(b.created_at),
+          date: formatBlogDate(b.created_at),
           readTime:
             b.read_time ||
             `${Math.max(3, Math.ceil((b.content?.length || 500) / 800))} min read`,
           author: b.author_name || "Travel Expert",
-          authorAvatar: b.author_avatar,
+          authorAvatar: resolveMediaUrl(b.author_avatar),
           excerpt:
             b.excerpt ||
             (b.content
-              ? b.content.slice(0, 140) + "..."
+              ? String(b.content).replace(/<[^>]+>/g, " ").trim().slice(0, 140) + "..."
               : "Discover unforgettable Himalayan travel guides and insights."),
           content: b.content,
-            isLatestNews: !!b.is_latest_news,
-          };
-        });
-        setApiPosts(parsed);
-      } else {
-        // Fallback to verified local posts if backend has 0 posts seeded
-        setApiPosts(mockUnifiedPosts);
-      }
+          isLatestNews: !!b.is_latest_news,
+        };
+      };
 
-      // 2. Fetch Latest News for sidebar
+      const rawReadItems = rawList.filter((b: any) => !isVideoBlog(b));
+      const rawVideoItems = rawList.filter((b: any) => isVideoBlog(b));
+      const canFallbackMock = allowBlogMockFallback();
+
+      const resolvedReadPosts =
+        rawReadItems.length > 0
+          ? rawReadItems.map(toUnifiedReadPost)
+          : canFallbackMock
+          ? mockUnifiedPosts
+          : [];
+      setApiPosts(resolvedReadPosts);
+
+      const resolvedVideos =
+        rawVideoItems.length > 0
+          ? rawVideoItems.map(mapApiBlogToVideoPost)
+          : canFallbackMock
+          ? videoPosts.map((v) => ({
+              ...v,
+              views: formatViewCount(getVideoViewCount(v.id, v.views)),
+            }))
+          : [];
+      setApiVideos(resolvedVideos);
+
+      // 2. Fetch Latest News for sidebar (text/image stories only)
       try {
         const newsRes = await getBlogs({ is_latest_news: true });
-        let newsList: any[] = [];
-        if (Array.isArray(newsRes.data?.data?.data)) {
-          newsList = newsRes.data.data.data;
-        } else if (Array.isArray(newsRes.data?.data)) {
-          newsList = newsRes.data.data;
-        } else if (Array.isArray(newsRes.data)) {
-          newsList = newsRes.data;
-        }
+        const newsList = extractBlogsList(newsRes).filter(
+          (b: any) => !isVideoBlog(b)
+        );
 
         if (newsList.length > 0) {
-          const parsedNews: UnifiedBlogPost[] = newsList.map((b: any) => {
-            const cleanSlug = b.slug && !/^\d+$/.test(String(b.slug).trim()) ? b.slug : "";
-            const finalSlug = cleanSlug || slugify(b.title) || String(b.id);
-            return {
-              id: b.id,
-              title: b.title,
-              slug: finalSlug,
-            category: b.category?.name || "Trekking",
-            categoryId: b.category_id,
-            image:
-              b.image ||
-              "https://images.unsplash.com/photo-1544735745-b81216c7ad8f?auto=format&fit=crop&q=80&w=600",
-            date: formatDate(b.created_at),
-            readTime: b.read_time || "4 min read",
-            author: b.author_name || "Travel Expert",
-            excerpt: b.excerpt || "",
-            content: b.content,
-              isLatestNews: true,
-            };
-          });
-          setLatestNewsPosts(parsedNews);
+          setLatestNewsPosts(newsList.map(toUnifiedReadPost));
         } else {
-          // If no specific is_latest_news flagged, use latest 4 posts
-          setLatestNewsPosts(mockUnifiedPosts.slice(0, 4));
+          setLatestNewsPosts(resolvedReadPosts.slice(0, 4));
         }
       } catch {
-        setLatestNewsPosts(mockUnifiedPosts.slice(0, 4));
+        setLatestNewsPosts(resolvedReadPosts.slice(0, 4));
       }
     } catch (err) {
       console.warn("Could not load blogs from API, using fallback:", err);
-      setApiPosts(mockUnifiedPosts);
-      setLatestNewsPosts(mockUnifiedPosts.slice(0, 4));
+      const canFallbackMock = allowBlogMockFallback();
+      setApiPosts(canFallbackMock ? mockUnifiedPosts : []);
+      setApiVideos(canFallbackMock ? videoPosts : []);
+      setLatestNewsPosts(canFallbackMock ? mockUnifiedPosts.slice(0, 4) : []);
     } finally {
       setLoading(false);
     }
@@ -632,9 +641,9 @@ const Blog: React.FC = () => {
       }
     };
     apiPosts.forEach((p) => addTitle(p.title));
-    videoPosts.forEach((v) => addTitle(v.title));
+    apiVideos.forEach((v) => addTitle(v.title));
     return pool;
-  }, [apiPosts]);
+  }, [apiPosts, apiVideos]);
 
   // Standard categories matching Image 1
   const standardCategories = useMemo(
@@ -688,7 +697,7 @@ const Blog: React.FC = () => {
 
   // ── Filtered Videos ──
   const filteredVideos = useMemo(() => {
-    return videoPosts.filter((v) => {
+    return apiVideos.filter((v) => {
       const q = searchQuery.toLowerCase().trim();
       const searchCorpus = [
         v.title,
@@ -716,7 +725,7 @@ const Blog: React.FC = () => {
 
       return matchSearch && matchCat;
     });
-  }, [searchQuery, selectedCategory]);
+  }, [apiVideos, searchQuery, selectedCategory]);
 
   const categories = standardCategories;
   const title = mode === "read" ? "Latest Blogs" : "Latest Vlogs";
@@ -909,23 +918,23 @@ const Blog: React.FC = () => {
               : [
                   {
                     icon: Tv2,
-                    label: "100+ Videos",
-                    desc: "HD Himalayan Films",
+                    label: "HD Travel Vlogs",
+                    desc: "Himalayan Visuals",
                   },
                   {
                     icon: Play,
-                    label: "500K+ Views",
-                    desc: "Growing Audience",
+                    label: "Real Experiences",
+                    desc: "On-Trail Moments",
                   },
                   {
                     icon: Eye,
                     label: "Watch Anytime",
-                    desc: "Free Access",
+                    desc: "Direct Playback",
                   },
                   {
                     icon: Clock,
-                    label: "5-60 Min Films",
-                    desc: "Short to Full-Length",
+                    label: "Short & Scenic",
+                    desc: "Quick Visual Guides",
                   },
                 ]
             ).map((stat, idx) => {
@@ -1056,7 +1065,14 @@ const Blog: React.FC = () => {
             ) : null}
 
             {/* ── VIDEO GRID ── */}
-            {mode === "video" && filteredVideos.length === 0 ? (
+            {loading && mode === "video" ? (
+              <div className="py-20 text-center">
+                <div className="w-12 h-12 border-4 border-[#2D1347] border-t-[#FF4FA3] rounded-full animate-spin mx-auto mb-4" />
+                <p className="text-[#2D1347] font-bold text-base">
+                  Loading vlogs...
+                </p>
+              </div>
+            ) : mode === "video" && filteredVideos.length === 0 ? (
               <div className="col-span-2 text-center py-16 bg-white rounded-2xl border border-gray-100">
                 <p className="text-gray-400 text-sm font-medium">
                   No vlogs found for your search.
@@ -1077,7 +1093,7 @@ const Blog: React.FC = () => {
                   <VideoCard
                     key={v.id}
                     vlog={v}
-                    onPlay={(vlog) => setPlayingVideo(vlog)}
+                    onPlay={handlePlayVideo}
                   />
                 ))}
               </div>
@@ -1093,8 +1109,9 @@ const Blog: React.FC = () => {
               />
             ) : (
               <VideoSidebar
+                videos={apiVideos}
                 onSwitchRead={() => handleModeChange("read")}
-                onPlayVideo={(v) => setPlayingVideo(v)}
+                onPlayVideo={handlePlayVideo}
               />
             )}
           </aside>
@@ -1124,6 +1141,7 @@ const Blog: React.FC = () => {
               <div className="flex items-center gap-2">
                 <Link
                   to={`/watch/${playingVideo.id}`}
+                  state={{ videoData: playingVideo }}
                   onClick={() => setPlayingVideo(null)}
                   className="px-3 py-1.5 rounded-full bg-white/10 hover:bg-white/20 text-white text-xs font-bold transition flex items-center gap-1.5"
                 >
@@ -1144,6 +1162,7 @@ const Blog: React.FC = () => {
             <div className="p-2 sm:p-4 bg-black">
               <YouTubePlayer
                 videoUrl={playingVideo.videoUrl}
+                poster={playingVideo.thumbnail}
                 autoplay={true}
               />
             </div>

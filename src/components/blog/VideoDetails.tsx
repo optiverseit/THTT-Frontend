@@ -1,31 +1,166 @@
-import React, { useState } from "react";
-import { useParams, Link, useNavigate } from "react-router-dom";
+import React, { useEffect, useRef, useState } from "react";
+import { useParams, Link, useNavigate, useLocation } from "react-router-dom";
 import { videoPosts } from "../../assets/data/mockData";
+import type { VideoPost } from "../../assets/data/types";
 import YouTubePlayer from "./YouTubePlayer";
 import ShareModal from "../reusable/ShareModal";
 import { shareToPlatform } from "../../utils/shareUtils";
+import { getBlogById, getBlogs } from "../../api/BackendApi";
+import {
+  allowBlogMockFallback,
+  extractBlogsList,
+  formatViewCount,
+  getVideoViewCount,
+  incrementVideoViewCount,
+  isVideoBlog,
+  mapApiBlogToVideoPost,
+} from "../../utils/blogMediaUtils";
 import {
   ChevronLeft,
   ChevronRight,
   Clock,
   Eye,
   Facebook,
-  MessageCircle,
   Share2,
   TrendingUp,
   Twitter,
-  Youtube,
   Video as VideoIcon,
 } from "lucide-react";
 
 const VideoDetails: React.FC = () => {
   const { videoId } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
   const [isShareModalOpen, setIsShareModalOpen] = useState(false);
 
-  const video = videoPosts.find(
-    (v) => v.id.toLowerCase() === videoId?.toLowerCase()
+  const allowMock = allowBlogMockFallback();
+  const passedVideo = (location.state as any)?.videoData as VideoPost | undefined;
+  const mockMatch = allowMock
+    ? videoPosts.find(
+        (v) =>
+          v.id.toLowerCase() === videoId?.toLowerCase() ||
+          v.slug.toLowerCase() === videoId?.toLowerCase()
+      )
+    : undefined;
+
+  const [video, setVideo] = useState<VideoPost | null>(
+    passedVideo || mockMatch || null
   );
+  const [relatedVideos, setRelatedVideos] = useState<VideoPost[]>(() =>
+    allowMock
+      ? videoPosts.filter((v) => v.id !== (passedVideo || mockMatch)?.id).slice(0, 3)
+      : []
+  );
+  const [loading, setLoading] = useState<boolean>(!passedVideo && !mockMatch);
+  const countedVideoIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    if (!videoId) {
+      setLoading(false);
+      return;
+    }
+
+    window.scrollTo({ top: 0, behavior: "smooth" });
+
+    let isMounted = true;
+    const canFallbackMock = allowBlogMockFallback();
+    const stateVideo = (location.state as any)?.videoData as VideoPost | undefined;
+    const localMock = canFallbackMock
+      ? videoPosts.find(
+          (v) =>
+            v.id.toLowerCase() === videoId.toLowerCase() ||
+            v.slug.toLowerCase() === videoId.toLowerCase()
+        )
+      : undefined;
+
+    const applyViewCount = (v: VideoPost): VideoPost => {
+      if (countedVideoIdRef.current !== v.id) {
+        countedVideoIdRef.current = v.id;
+        const nextCount = incrementVideoViewCount(v.id, v.views);
+        return { ...v, views: formatViewCount(nextCount) };
+      }
+      const current = getVideoViewCount(v.id, v.views);
+      return { ...v, views: formatViewCount(current) };
+    };
+
+    if (stateVideo) {
+      setVideo(applyViewCount(stateVideo));
+      setLoading(false);
+    } else if (localMock) {
+      setVideo(applyViewCount(localMock));
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
+    const fetchVideoData = async () => {
+      try {
+        const listRes = await getBlogs();
+        const allApiVideos = extractBlogsList(listRes)
+          .filter(isVideoBlog)
+          .map(mapApiBlogToVideoPost);
+
+        let matched = allApiVideos.find(
+          (v) =>
+            v.id.toLowerCase() === videoId.toLowerCase() ||
+            v.slug.toLowerCase() === videoId.toLowerCase()
+        );
+
+        if (!matched && /^\d+$/.test(videoId)) {
+          try {
+            const singleRes = await getBlogById(videoId);
+            const raw = singleRes?.data?.data?.blog || singleRes?.data?.data;
+            if (raw && isVideoBlog(raw)) {
+              matched = mapApiBlogToVideoPost(raw);
+            }
+          } catch {
+            // ignore
+          }
+        }
+
+        if (!isMounted) return;
+
+        if (matched) {
+          setVideo(applyViewCount(matched));
+        }
+
+        const currentId = (matched || stateVideo || localMock)?.id;
+        const apiOthers = allApiVideos.filter((v) => v.id !== currentId);
+        const mockOthers =
+          allApiVideos.length === 0 && canFallbackMock
+            ? videoPosts
+                .filter(
+                  (m) =>
+                    m.id !== currentId &&
+                    !apiOthers.some((a) => a.id === m.id || a.slug === m.slug)
+                )
+                .map((m) => ({
+                  ...m,
+                  views: formatViewCount(getVideoViewCount(m.id, m.views)),
+                }))
+            : [];
+        setRelatedVideos([...apiOthers, ...mockOthers].slice(0, 3));
+      } catch {
+        // Keep mock/state fallback if API fails
+      } finally {
+        if (isMounted) setLoading(false);
+      }
+    };
+
+    fetchVideoData();
+    return () => {
+      isMounted = false;
+    };
+  }, [videoId, location.state]);
+
+  if (loading) {
+    return (
+      <div className="min-h-[60vh] flex flex-col items-center justify-center py-20 px-4 bg-gray-950 text-center font-sans">
+        <div className="w-12 h-12 border-4 border-white/20 border-t-[#E91E63] rounded-full animate-spin mb-4" />
+        <p className="text-gray-300 font-bold text-sm">Loading video...</p>
+      </div>
+    );
+  }
 
   if (!video) {
     return (
@@ -57,7 +192,7 @@ const VideoDetails: React.FC = () => {
     .join("")
     .toUpperCase();
 
-  const related = videoPosts.filter((v) => v.id !== video.id).slice(0, 3);
+  const related = relatedVideos;
 
   return (
     <div className="font-sans">
@@ -74,50 +209,54 @@ const VideoDetails: React.FC = () => {
             Back to Vlogs
           </button>
 
-          {/* YouTube Player — responsive 16:9 */}
-          <YouTubePlayer videoUrl={video.videoUrl} />
+          {/* Video Player — responsive 16:9 */}
+          <YouTubePlayer videoUrl={video.videoUrl} poster={video.thumbnail} />
+        </div>
+      </div>
 
-          {/* Video meta */}
-          <div className="mt-6 space-y-4">
+      {/* ── VIDEO META (White Background) ── */}
+      <div className="bg-white px-4 sm:px-6 lg:px-8 pt-8 pb-2">
+        <div className="max-w-7xl mx-auto">
+          <div className="space-y-4">
             <div className="flex flex-wrap items-center gap-3 text-xs font-bold tracking-widest">
               <span className="px-4 py-1.5 rounded-full bg-[#E91E63] text-white text-[10px] uppercase">
                 {video.category}
               </span>
-              <span className="flex items-center gap-1.5 text-gray-400">
+              <span className="flex items-center gap-1.5 text-gray-600">
                 <Clock size={13} className="text-[#E91E63]" />
                 {video.duration}
               </span>
-              <span className="flex items-center gap-1.5 text-gray-400">
+              <span className="flex items-center gap-1.5 text-gray-600">
                 <Eye size={13} className="text-[#E91E63]" />
                 {video.views} Views
               </span>
             </div>
 
-            <h1 className="text-2xl sm:text-3xl md:text-4xl font-black text-white leading-tight max-w-4xl">
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-black text-[#2D1347] leading-tight max-w-4xl">
               {video.title}
             </h1>
 
             {/* Author + date */}
             <div className="flex items-center gap-6 mt-4">
               <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-[#E91E63] flex items-center justify-center text-white font-bold text-sm border-2 border-pink-400">
+                <div className="w-10 h-10 rounded-xl bg-[#E91E63] flex items-center justify-center text-white font-bold text-sm border-2 border-pink-200">
                   {initials}
                 </div>
                 <div>
                   <p className="text-[9px] text-[#E91E63] font-bold uppercase tracking-widest">
                     Uploaded By
                   </p>
-                  <p className="text-sm font-bold text-white">
+                  <p className="text-sm font-bold text-[#2D1347]">
                     {video.author.toUpperCase()}
                   </p>
                 </div>
               </div>
-              <div className="w-px h-10 bg-white/20" />
+              <div className="w-px h-10 bg-gray-200" />
               <div>
                 <p className="text-[9px] text-[#E91E63] font-bold uppercase tracking-widest">
                   Release Date
                 </p>
-                <p className="text-sm font-bold text-white">
+                <p className="text-sm font-bold text-[#2D1347]">
                   {video.date.toUpperCase()}
                 </p>
               </div>
@@ -133,17 +272,7 @@ const VideoDetails: React.FC = () => {
           {/* Main Content */}
           <div className="md:col-span-2 space-y-6">
             {/* Action bar */}
-            <div className="flex justify-between items-center border-b border-gray-200 pb-4">
-              <div className="flex items-center gap-6 text-sm font-semibold text-[#2D1347]">
-                <button className="flex items-center gap-2 hover:text-[#E91E63] transition-colors cursor-pointer">
-                  <Youtube size={18} className="text-[#E91E63]" />
-                  Subscribe
-                </button>
-                <button className="flex items-center gap-2 hover:text-[#E91E63] transition-colors cursor-pointer">
-                  <MessageCircle size={18} />
-                  Comments
-                </button>
-              </div>
+            <div className="flex justify-end items-center border-b border-gray-200 pb-4">
               <div className="flex gap-2">
                 <button
                   onClick={() =>
@@ -191,47 +320,61 @@ const VideoDetails: React.FC = () => {
               <p className="text-[#2D1347] font-bold text-base italic leading-relaxed">
                 {video.description}
               </p>
-              <p className="text-gray-600 leading-relaxed whitespace-pre-line text-sm">
-                {video.content}
-              </p>
+              {video.content && /<[^>]+>/.test(video.content) ? (
+                <div
+                  className="text-gray-600 leading-relaxed text-sm prose prose-sm max-w-none"
+                  dangerouslySetInnerHTML={{
+                    __html: video.content.replace(/&nbsp;|\u00A0/g, " "),
+                  }}
+                />
+              ) : (
+                <p className="text-gray-600 leading-relaxed whitespace-pre-line text-sm">
+                  {video.content}
+                </p>
+              )}
             </div>
           </div>
 
           {/* Sidebar */}
           <div className="space-y-6">
-            <h3 className="font-bold flex items-center gap-2 text-[#2D1347] uppercase text-sm">
-              <TrendingUp size={16} className="text-[#E91E63]" />
-              More Visuals
-            </h3>
+            {related.length > 0 && (
+              <>
+                <h3 className="font-bold flex items-center gap-2 text-[#2D1347] uppercase text-sm">
+                  <TrendingUp size={16} className="text-[#E91E63]" />
+                  More Visuals
+                </h3>
 
-            <div className="space-y-4">
-              {related.map((item) => (
-                <Link
-                  key={item.id}
-                  to={`/watch/${item.id}`}
-                  className="flex gap-3 group cursor-pointer"
-                >
-                  <div className="relative w-24 h-16 rounded-lg overflow-hidden flex-shrink-0">
-                    <img
-                      src={item.thumbnail}
-                      alt={item.title}
-                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                    />
-                    <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[8px] px-1 rounded font-bold">
-                      {item.duration}
-                    </span>
-                  </div>
-                  <div>
-                    <p className="text-[10px] text-[#E91E63] font-bold uppercase mb-0.5">
-                      {item.category}
-                    </p>
-                    <p className="text-xs font-bold text-[#2D1347] line-clamp-2 group-hover:text-[#E91E63] transition-colors leading-snug">
-                      {item.title}
-                    </p>
-                  </div>
-                </Link>
-              ))}
-            </div>
+                <div className="space-y-4">
+                  {related.map((item) => (
+                    <Link
+                      key={item.id}
+                      to={`/watch/${item.id}`}
+                      state={{ videoData: item }}
+                      className="flex gap-3 group cursor-pointer"
+                    >
+                      <div className="relative w-24 h-16 rounded-lg overflow-hidden flex-shrink-0">
+                        <img
+                          src={item.thumbnail}
+                          alt={item.title}
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                        />
+                        <span className="absolute bottom-1 right-1 bg-black/70 text-white text-[8px] px-1 rounded font-bold">
+                          {item.duration}
+                        </span>
+                      </div>
+                      <div>
+                        <p className="text-[10px] text-[#E91E63] font-bold uppercase mb-0.5">
+                          {item.category}
+                        </p>
+                        <p className="text-xs font-bold text-[#2D1347] line-clamp-2 group-hover:text-[#E91E63] transition-colors leading-snug">
+                          {item.title}
+                        </p>
+                      </div>
+                    </Link>
+                  ))}
+                </div>
+              </>
+            )}
 
             {/* CTA card */}
             <div className="bg-[#E91E63] rounded-3xl py-10 px-8 text-white text-center">

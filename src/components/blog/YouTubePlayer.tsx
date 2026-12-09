@@ -1,8 +1,10 @@
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
+import { isYouTubeUrl, resolveMediaUrl } from "../../utils/blogMediaUtils";
 
 interface YouTubePlayerProps {
   videoUrl: string;
   autoplay?: boolean;
+  poster?: string;
 }
 
 /**
@@ -12,7 +14,6 @@ interface YouTubePlayerProps {
 export const getYouTubeEmbedUrl = (url?: string, autoplay = false): string => {
   if (!url) return "";
 
-  // Check if it's already an embed URL
   const regExp = /(?:youtu\.be\/|youtube(?:-nocookie)?\.com\/(?:embed\/|v\/|watch\?v=|watch\?.+&v=|shorts\/))([\w-]{11})/;
   const match = url.match(regExp);
 
@@ -23,7 +24,6 @@ export const getYouTubeEmbedUrl = (url?: string, autoplay = false): string => {
     }`;
   }
 
-  // If already an embed link but without nocookie
   if (url.includes("youtube.com/embed/")) {
     const cleanUrl = url.replace("youtube.com/embed/", "youtube-nocookie.com/embed/");
     return autoplay && !cleanUrl.includes("autoplay=1")
@@ -34,16 +34,46 @@ export const getYouTubeEmbedUrl = (url?: string, autoplay = false): string => {
   return url;
 };
 
-const YouTubePlayer: React.FC<YouTubePlayerProps> = ({ videoUrl, autoplay = false }) => {
-  const resolvedUrl = useMemo(
-    () => getYouTubeEmbedUrl(videoUrl, autoplay),
-    [videoUrl, autoplay]
-  );
+const YouTubePlayer: React.FC<YouTubePlayerProps> = ({
+  videoUrl,
+  autoplay = false,
+  poster,
+}) => {
+  const [videoError, setVideoError] = useState(false);
 
-  if (!resolvedUrl) {
+  const isYT = useMemo(() => isYouTubeUrl(videoUrl), [videoUrl]);
+
+  const resolvedUrl = useMemo(() => {
+    if (!videoUrl) return "";
+    return isYT
+      ? getYouTubeEmbedUrl(videoUrl, autoplay)
+      : resolveMediaUrl(videoUrl);
+  }, [videoUrl, autoplay, isYT]);
+
+  if (!resolvedUrl || videoError) {
     return (
       <div className="relative w-full aspect-video bg-gray-900 rounded-2xl flex items-center justify-center text-gray-400 text-sm font-semibold">
         Video preview currently unavailable
+      </div>
+    );
+  }
+
+  if (!isYT) {
+    return (
+      <div className="relative w-full aspect-video rounded-2xl overflow-hidden shadow-2xl bg-black">
+        <video
+          key={resolvedUrl}
+          src={resolvedUrl}
+          poster={poster ? resolveMediaUrl(poster) : undefined}
+          controls
+          autoPlay={autoplay}
+          playsInline
+          preload="metadata"
+          onError={() => setVideoError(true)}
+          className="w-full h-full object-contain bg-black"
+        >
+          Your browser does not support HTML5 video playback.
+        </video>
       </div>
     );
   }
@@ -53,7 +83,7 @@ const YouTubePlayer: React.FC<YouTubePlayerProps> = ({ videoUrl, autoplay = fals
       <iframe
         className="w-full h-full"
         src={resolvedUrl}
-        title="YouTube video player"
+        title="Video player"
         frameBorder="0"
         allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
         allowFullScreen

@@ -1,12 +1,15 @@
 import { useState, useEffect } from "react";
 import { getPageTestimonials } from "../api/BackendApi";
-import { getBackendRootUrl, isLocalEnvironment } from "../config/env";
+import { getBackendRootUrl, isLocalEnvironment, isVercelEnvironment } from "../config/env";
 
 /**
  * Mapping of frontend service slugs to backend CMS page names
  * as configured in the Page Testimonial Manager.
  */
 export const SERVICE_SLUG_TO_CMS_PAGE: Record<string, string> = {
+  "home": "HOME",
+  "HOME": "HOME",
+
   "air-ticket": "AIR_TICKET",
   "air_ticket": "AIR_TICKET",
   "airticket": "AIR_TICKET",
@@ -108,11 +111,16 @@ export function resolveCmsPageName(identifier: string): string {
  */
 export function usePageTestimonials(
   pageIdentifier: string,
-  mockFallback?: any[]
+  mockFallback?: any[],
+  options?: { fallbackOnVercel?: boolean }
 ) {
+  const fallbackOnVercel = Boolean(options?.fallbackOnVercel);
+  const shouldUseFallback =
+    isLocalEnvironment() || (fallbackOnVercel && isVercelEnvironment());
+
   const [testimonials, setTestimonials] = useState<any[]>(() => {
-    // Initial state: only seed mock on local development
-    if (isLocalEnvironment() && Array.isArray(mockFallback) && mockFallback.length > 0) {
+    // Initial state: only seed mock on local development (or Vercel when opted in)
+    if (shouldUseFallback && Array.isArray(mockFallback) && mockFallback.length > 0) {
       return mockFallback;
     }
     return [];
@@ -123,11 +131,12 @@ export function usePageTestimonials(
   useEffect(() => {
     let isMounted = true;
     const cmsPageName = resolveCmsPageName(pageIdentifier);
-    const isLocal = isLocalEnvironment();
+    const allowFallback =
+      isLocalEnvironment() || (fallbackOnVercel && isVercelEnvironment());
 
     if (!cmsPageName) {
       setLoading(false);
-      setTestimonials(isLocal && mockFallback ? mockFallback : []);
+      setTestimonials(allowFallback && mockFallback ? mockFallback : []);
       return;
     }
 
@@ -182,8 +191,8 @@ export function usePageTestimonials(
             setTestimonials(formattedItems);
           } else {
             // No live data available
-            if (isLocal && mockFallback && mockFallback.length > 0) {
-              // Local preview fallback
+            if (allowFallback && mockFallback && mockFallback.length > 0) {
+              // Local / Vercel preview fallback
               setTestimonials(mockFallback);
             } else {
               // Live website or no mock: hide section
@@ -194,7 +203,7 @@ export function usePageTestimonials(
       } catch (err: any) {
         if (isMounted) {
           setError(err?.message || "Failed to load testimonials");
-          if (isLocal && mockFallback && mockFallback.length > 0) {
+          if (allowFallback && mockFallback && mockFallback.length > 0) {
             setTestimonials(mockFallback);
           } else {
             setTestimonials([]);
@@ -212,7 +221,7 @@ export function usePageTestimonials(
     return () => {
       isMounted = false;
     };
-  }, [pageIdentifier, mockFallback]);
+  }, [pageIdentifier, mockFallback, fallbackOnVercel]);
 
   return { testimonials, loading, error };
 }

@@ -283,11 +283,6 @@ const LoginForm = () => {
       const responseData =
         response.data;
 
-      console.log(
-        "Login response:",
-        responseData
-      );
-
       if (
         responseData?.success &&
         responseData?.token &&
@@ -297,11 +292,17 @@ const LoginForm = () => {
           responseData
         );
 
-        const redirectUrl =
+        const rawRedirect =
           (location.state as any)?.from ||
           sessionStorage.getItem("post_login_redirect") ||
           "/dashboard";
         sessionStorage.removeItem("post_login_redirect");
+        const redirectUrl =
+          typeof rawRedirect === "string" &&
+          rawRedirect.startsWith("/") &&
+          !rawRedirect.startsWith("//")
+            ? rawRedirect
+            : "/dashboard";
 
         navigate(
           redirectUrl,
@@ -362,11 +363,6 @@ const LoginForm = () => {
         const responseData =
           response.data;
 
-        console.log(
-          "Google login response:",
-          responseData
-        );
-
         if (
           responseData?.success &&
           responseData?.token &&
@@ -376,11 +372,17 @@ const LoginForm = () => {
             responseData
           );
 
-          const redirectUrl =
+          const rawRedirect =
             (location.state as any)?.from ||
             sessionStorage.getItem("post_login_redirect") ||
             "/dashboard";
           sessionStorage.removeItem("post_login_redirect");
+          const redirectUrl =
+            typeof rawRedirect === "string" &&
+            rawRedirect.startsWith("/") &&
+            !rawRedirect.startsWith("//")
+              ? rawRedirect
+              : "/dashboard";
 
           navigate(
             redirectUrl,

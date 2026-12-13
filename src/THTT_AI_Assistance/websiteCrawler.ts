@@ -1,6 +1,7 @@
 import {
   getAllDocuments,
   getAllVehicles,
+  getAssistantIndex,
   getBlogs,
   getCategories,
   getCountries,
@@ -509,6 +510,48 @@ class WebsiteCrawler {
     this.emit({ isSyncing: true, error: undefined });
 
     const run = async (): Promise<SyncStatus> => {
+    // Prefer single server-side cached index endpoint (/api/assistant/index)
+    try {
+      const serverRes = await getAssistantIndex(forceFullDetails);
+      const serverPayload = serverRes?.data?.data;
+      if (Array.isArray(serverPayload?.docs) && serverPayload.docs.length > 0) {
+        const staticDocs = buildStaticWebsiteDocs();
+        const serverDocs: KnowledgeDocument[] = serverPayload.docs.map((d: any) =>
+          makeDoc({
+            id: String(d.id),
+            sourceType: d.sourceType,
+            sourceId: String(d.sourceId || d.id),
+            title: String(d.title || ""),
+            category: String(d.category || ""),
+            url: String(d.url || "/"),
+            content: String(d.content || ""),
+            keywords: Array.isArray(d.keywords) ? d.keywords : [],
+            metadata: d.metadata && typeof d.metadata === "object" ? d.metadata : {},
+          })
+        );
+        const allServerDocs = [...staticDocs, ...serverDocs];
+        const serverSources = new Set<SourceType>([
+          "company_info",
+          "service",
+          ...(Array.isArray(serverPayload.sources) ? serverPayload.sources : []),
+        ]);
+        const result = await vectorDb.syncDocuments(allServerDocs, serverSources);
+        const stats = vectorDb.getStats();
+        this.emit({
+          isSyncing: false,
+          lastSyncAt: Date.now(),
+          totalDocs: stats.totalDocs,
+          added: result.added,
+          updated: result.updated,
+          deleted: result.deleted,
+          error: undefined,
+        });
+        return this.lastStatus;
+      }
+    } catch {
+      // Fallback to client-side crawl if server endpoint is not yet deployed
+    }
+
     const existingDocsMap = new Map(vectorDb.getAllDocs().map((d) => [d.id, d]));
     const fetchedDocs: KnowledgeDocument[] = [...buildStaticWebsiteDocs()];
     const succeededSources = new Set<SourceType>(["company_info", "service"]);

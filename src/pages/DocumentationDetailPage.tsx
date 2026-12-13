@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import PreFooter from "../components/reusable/PreFooter";
 import SharePopover from "../components/reusable/SharePopover";
+import { sanitizeHtml } from "../utils/sanitizeHtml";
 import Logo from "../assets/images/Logo.png";
 import logoBase64 from "../assets/images/THTTLogo_b64.txt?raw";
 
@@ -519,7 +520,7 @@ export default function DocumentationDetailPage() {
                 lineHeight: "1.5",
                 color: "#1e293b",
               }}
-              dangerouslySetInnerHTML={{ __html: document.description }}
+              dangerouslySetInnerHTML={{ __html: sanitizeHtml(document.description) }}
             />
           ) : (
             <div style={{ fontSize: "10.5px", color: "#64748b" }}>
@@ -729,7 +730,7 @@ export default function DocumentationDetailPage() {
                 [&_table]:max-w-full
               "
               dangerouslySetInnerHTML={{
-                __html: document.description,
+                __html: sanitizeHtml(document.description),
               }}
             />
           ) : (

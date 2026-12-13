@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { BookOpen } from "lucide-react";
 import BannerSection from "../components/reusable/BannerSection";
@@ -7,10 +7,45 @@ import LatestVlogs from "../components/blog/LatestVlogs";
 import LatestVideos from "../components/blog/LatestVideos";
 import WeeklyVlogSub from "../components/blog/WeeklyVlogSub";
 import { videoPosts } from "../assets/data/mockData";
+import type { VideoPost } from "../assets/data/types";
 import { SEO } from "../components/reusable";
 import { pagesSEO } from "../config/seoConfig";
+import { getBlogs } from "../api/BackendApi";
+import {
+  allowBlogMockFallback,
+  extractBlogsList,
+  isVideoBlog,
+  mapApiBlogToVideoPost,
+} from "../utils/blogMediaUtils";
 
 const VideoVlog: React.FC = () => {
+  const [vlogs, setVlogs] = useState<VideoPost[]>(() =>
+    allowBlogMockFallback() ? videoPosts : []
+  );
+
+  useEffect(() => {
+    let isMounted = true;
+    getBlogs()
+      .then((res) => {
+        const apiVlogs = extractBlogsList(res)
+          .filter(isVideoBlog)
+          .map(mapApiBlogToVideoPost);
+        if (isMounted && apiVlogs.length > 0) {
+          setVlogs(apiVlogs);
+        } else if (isMounted && !allowBlogMockFallback()) {
+          setVlogs([]);
+        }
+      })
+      .catch(() => {
+        if (isMounted && !allowBlogMockFallback()) {
+          setVlogs([]);
+        }
+      });
+    return () => {
+      isMounted = false;
+    };
+  }, []);
+
   return (
     <div className="bg-slate-50/50 min-h-screen font-sans text-slate-700">
       <SEO {...pagesSEO.vlogs} />
@@ -42,10 +77,10 @@ const VideoVlog: React.FC = () => {
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-10 sm:py-14">
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-10 lg:gap-14">
           <div className="lg:col-span-2">
-            <LatestVlogs vlogs={videoPosts} />
+            <LatestVlogs vlogs={vlogs} />
           </div>
           <aside className="space-y-8">
-            <LatestVideos vlogs={videoPosts} />
+            <LatestVideos vlogs={vlogs} />
             <WeeklyVlogSub />
           </aside>
         </div>

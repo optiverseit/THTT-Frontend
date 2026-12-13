@@ -4,6 +4,7 @@ import React, { useState, useEffect } from "react";
 import { ChevronRight, Plane, Phone } from "lucide-react";
 import { getTravelGuides } from "../api/BackendApi";
 import { formatDescription } from "../utils/formatDescription";
+import { sanitizeHtml } from "../utils/sanitizeHtml";
 import { SEO } from "../components/reusable";
 import { pagesSEO } from "../config/seoConfig";
 import { usePageBackgrounds } from "../utils/usePageBackgrounds";
@@ -114,7 +115,7 @@ const TravelGuide: React.FC = () => {
                   className="travel-guide-content text-gray-700 leading-relaxed text-base sm:text-lg"
                   dangerouslySetInnerHTML={{
                     __html:
-                      formatDescription(activeGuide.description) ||
+                      sanitizeHtml(formatDescription(activeGuide.description)) ||
                       "<p>No description available.</p>",
                   }}
                 />

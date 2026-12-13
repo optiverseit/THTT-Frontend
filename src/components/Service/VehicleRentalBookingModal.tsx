@@ -83,6 +83,63 @@ const SEAT_HOLD_DURATION_MS = 5 * 60 * 1000; // 5 minutes
 const SEAT_HOLDS_STORAGE_KEY = "thtt_seat_holds_v1";
 const SEAT_HOLDS_CHANNEL = "thtt_seat_holds_channel";
 
+const getLocalTodayStr = (): string => {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const getLocalTomorrowStr = (): string => {
+  const tomorrow = new Date();
+  tomorrow.setDate(tomorrow.getDate() + 1);
+  const y = tomorrow.getFullYear();
+  const m = String(tomorrow.getMonth() + 1).padStart(2, "0");
+  const d = String(tomorrow.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+
+const parseStartTimeTo24h = (timeStr?: string): { hours: number; minutes: number } | null => {
+  if (!timeStr) return null;
+  const trimmed = timeStr.trim();
+  const match12 = trimmed.match(/^(\d{1,2}):(\d{2})(?::\d{2})?\s*(AM|PM)$/i);
+  if (match12) {
+    let hours = parseInt(match12[1], 10);
+    const minutes = parseInt(match12[2], 10);
+    const period = match12[3].toUpperCase();
+    if (period === "PM" && hours < 12) hours += 12;
+    if (period === "AM" && hours === 12) hours = 0;
+    return { hours, minutes };
+  }
+  const match24 = trimmed.match(/^(\d{1,2}):(\d{2})(?::\d{2})?$/);
+  if (match24) {
+    return {
+      hours: parseInt(match24[1], 10),
+      minutes: parseInt(match24[2], 10),
+    };
+  }
+  return null;
+};
+
+// Returns true when current local time is within 30 minutes before today's departure startTime (or past it)
+const isTodayPastDepartureCutoff = (startTimeStr?: string, cutoffMinutes = 30): boolean => {
+  const parsed = parseStartTimeTo24h(startTimeStr);
+  if (!parsed) return false;
+  const now = new Date();
+  const departure = new Date(
+    now.getFullYear(),
+    now.getMonth(),
+    now.getDate(),
+    parsed.hours,
+    parsed.minutes,
+    0,
+    0
+  );
+  const cutoffMs = departure.getTime() - cutoffMinutes * 60 * 1000;
+  return now.getTime() >= cutoffMs;
+};
+
 interface SeatHoldEntry {
   holderId: string;
   expiresAt: number;
@@ -182,11 +239,13 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
   const [isProcessingPayment, setIsProcessingPayment] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+  const [errorTarget, setErrorTarget] = useState("");
   const [bookingId, setBookingId] = useState<number | null>(null);
   const [uploadedFiles, setUploadedFiles] = useState<File[]>([]);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const modalBodyRef = useRef<HTMLDivElement>(null);
   const errorBannerRef = useRef<HTMLDivElement>(null);
+  const bookingCreatedRef = useRef(false);
 
   // Regular route seat selection state
   const [allRouteSeats, setAllRouteSeats] = useState<BackendVehicleSeat[]>([]);
@@ -216,8 +275,14 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     ? vInfo?.tripType || "Regular Route"
     : vInfo?.tripType || "One Way";
   const isRegularRoundTrip = isRegularRoute && tripType.toLowerCase().includes("round");
-  const isRoundTrip = isRegularRoute ? isRegularRoundTrip : true;
   const isPrivateTrip = !isRegularRoute && tripType.toLowerCase() === "private";
+  const isRentalTwoWay =
+    !isRegularRoute &&
+    !isPrivateTrip &&
+    (tripType.toLowerCase().includes("round") || tripType.toLowerCase().includes("two"));
+  const isRentalOneWay = !isRegularRoute && !isPrivateTrip && !isRentalTwoWay;
+  const isRoundTrip = isRegularRoute ? isRegularRoundTrip : isRentalTwoWay;
+  const showToDate = isRegularRoute ? isRegularRoundTrip : isRentalTwoWay || isPrivateTrip;
   const totalSeats = Number(vInfo?.totalCapacity || vInfo?.totalSeats) || 10;
   const availableSeats = Number(vInfo?.availableSeats) || totalSeats;
   const maxSeatsSelectable = isPrivateTrip ? totalSeats : Math.max(1, availableSeats);
@@ -255,26 +320,28 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     }
   };
 
-  // Sync seat holds across tabs and tick 1s countdown while modal is open
+  // Sync seat holds across tabs and tick 1s countdown while modal is open on the form step
   useEffect(() => {
-    if (!isOpen || !isRegularRoute) return;
+    if (!isOpen || !isRegularRoute || currentStep !== "form") return;
 
     const syncHolds = () => {
       const active = readActiveSeatHolds();
       setHeldSeatsMap(active);
       setNowTs(Date.now());
-      // Auto-deselect any seat whose 5-minute hold expired
-      setSelectedSeatIds((prev) => {
-        if (prev.length === 0) return prev;
-        const stillHeld = prev.filter((id) => {
-          const entry = active[String(id)];
-          return entry && entry.holderId === sessionHolderId && entry.expiresAt > Date.now();
+      // Auto-deselect any seat whose 5-minute hold expired (only before booking is created)
+      if (!bookingId && !bookingCreatedRef.current) {
+        setSelectedSeatIds((prev) => {
+          if (prev.length === 0) return prev;
+          const stillHeld = prev.filter((id) => {
+            const entry = active[String(id)];
+            return entry && entry.holderId === sessionHolderId && entry.expiresAt > Date.now();
+          });
+          if (stillHeld.length !== prev.length) {
+            setFormError("Your 5-minute seat hold expired. Please re-select available seats.");
+          }
+          return stillHeld;
         });
-        if (stillHeld.length !== prev.length) {
-          setFormError("Your 5-minute seat hold expired. Please re-select available seats.");
-        }
-        return stillHeld;
-      });
+      }
     };
 
     const handleStorage = (e: StorageEvent) => {
@@ -295,7 +362,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       if (bc) bc.close();
       clearInterval(timer);
     };
-  }, [isOpen, isRegularRoute, sessionHolderId]);
+  }, [isOpen, isRegularRoute, currentStep, bookingId, sessionHolderId]);
 
   // Release my holds when modal closes
   useEffect(() => {
@@ -307,6 +374,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
   // Reset and sync state when modal opens
   useEffect(() => {
     if (isOpen) {
+      bookingCreatedRef.current = false;
       setCurrentStep("form");
       setBookingId(null);
 
@@ -329,7 +397,19 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       // Initialize selected route from the item passed in (the user's selected route on the card)
       setSelectedRoute(vInfo?.selectedRoute || "");
       setSelectedTravelPurposeId("");
-      const defaultFrom = vInfo?.availableFrom || "";
+      const localToday = getLocalTodayStr();
+      const earliestDay =
+        isRegularRoute && isTodayPastDepartureCutoff(vInfo?.startTime, 30)
+          ? getLocalTomorrowStr()
+          : localToday;
+      const minBookableDate =
+        vInfo?.availableFrom && vInfo.availableFrom > earliestDay
+          ? vInfo.availableFrom
+          : earliestDay;
+      const defaultFrom =
+        vInfo?.availableTo && minBookableDate > vInfo.availableTo
+          ? vInfo?.availableFrom || ""
+          : minBookableDate;
       setFormData({
         fullName: "",
         nationality: "",
@@ -337,7 +417,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
         phoneCode: "+977",
         phone: "",
         travelDateFrom: defaultFrom,
-        travelDateTo: !isRegularRoute ? defaultFrom : "",
+        travelDateTo: isPrivateTrip ? defaultFrom : "",
         travelDate: defaultFrom,
         pickupAddress: "",
         specialNotes: "",
@@ -584,10 +664,15 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
         : returnBasePriceNum * returnPassengersCount
       : 0;
 
-  // For Vehicle Rental: price is calculated PER DAY (not per person)
+  // For Vehicle Rental:
+  // - One Way: flat basePriceNum (already determined per trip)
+  // - Two Way / Round Trip: flat basePriceNum (already determined round trip)
+  // - Private: basePriceNum * rentalDays (per day)
   // For Regular Route: price is calculated PER PERSON / PER SEAT (One Way = Travel leg, Round Trip = Travel + Return legs)
   const totalNpr = !isRegularRoute
-    ? basePriceNum * Math.max(1, rentalDays)
+    ? isPrivateTrip
+      ? basePriceNum * Math.max(1, rentalDays)
+      : basePriceNum
     : outboundRegularNpr + returnRegularNpr;
 
   const unitPriceFormatted = displayPrice(
@@ -608,6 +693,8 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>
   ) => {
     const { name, value, type } = e.target;
+    if (formError) setFormError("");
+    if (errorTarget) setErrorTarget("");
     if (type === "checkbox") {
       const checked = (e.target as HTMLInputElement).checked;
       setFormData((prev) => ({ ...prev, [name]: checked }));
@@ -624,11 +711,17 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     for (const file of files) {
       const ext = file.name.split(".").pop()?.toLowerCase() || "";
       if (!allowedExts.includes(ext)) {
-        setFormError(`Unsupported file type "${file.name}". Allowed: JPG, PNG, PDF, DOCX.`);
+        showFieldError(
+          `Unsupported file type "${file.name}". Allowed: JPG, PNG, PDF, DOCX.`,
+          '[data-error-target="document"]'
+        );
         continue;
       }
       if (file.size > maxSizeBytes) {
-        setFormError(`File "${file.name}" exceeds the 10MB size limit.`);
+        showFieldError(
+          `File "${file.name}" exceeds the 10MB size limit.`,
+          '[data-error-target="document"]'
+        );
         continue;
       }
       validFiles.push(file);
@@ -636,6 +729,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
 
     if (validFiles.length > 0) {
       setFormError("");
+      setErrorTarget("");
       setUploadedFiles((prev) => [...prev, ...validFiles]);
     }
   };
@@ -657,8 +751,21 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     setUploadedFiles((prev) => prev.filter((_, i) => i !== index));
   };
 
+  const hasFieldError = (selector: string) => Boolean(formError && errorTarget === selector);
+
+  const renderInlineFieldError = (selector: string) => {
+    if (!formError || errorTarget !== selector) return null;
+    return (
+      <p className="mt-1.5 text-[11px] font-semibold text-red-600 flex items-center gap-1">
+        <AlertCircle size={12} className="flex-shrink-0" />
+        <span>{formError}</span>
+      </p>
+    );
+  };
+
   const showFieldError = (message: string, selector?: string) => {
     setFormError(message);
+    setErrorTarget(selector || "");
     requestAnimationFrame(() => {
       const container = modalBodyRef.current;
       const target = selector ? container?.querySelector<HTMLElement>(selector) : null;
@@ -709,9 +816,21 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       return;
     }
 
-    const todayStr = new Date().toISOString().split("T")[0];
+    const todayStr = getLocalTodayStr();
     if (effectiveStartDate < todayStr) {
       showFieldError("Travel date cannot be in the past.", '[name="travelDateFrom"]');
+      return;
+    }
+
+    if (
+      isRegularRoute &&
+      effectiveStartDate === todayStr &&
+      isTodayPastDepartureCutoff(vInfo?.startTime, 30)
+    ) {
+      showFieldError(
+        `Booking for today closes 30 minutes before departure (${vInfo?.startTime}). Please select a future travel date.`,
+        '[name="travelDateFrom"]'
+      );
       return;
     }
 
@@ -724,16 +843,23 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       return;
     }
 
-    if (isRegularRoundTrip && !formData.travelDateTo) {
-      showFieldError("Please select your Return Date for a Round Trip.", '[name="travelDateTo"]');
+    if ((isRegularRoundTrip || isRentalTwoWay) && !formData.travelDateTo) {
+      showFieldError(
+        isRentalTwoWay
+          ? "Please select your Arrival Date for a Round Trip."
+          : "Please select your Return Date for a Round Trip.",
+        '[name="travelDateTo"]'
+      );
       return;
     }
 
-    if (isRoundTrip && formData.travelDateTo && formData.travelDateTo < effectiveStartDate) {
+    if (showToDate && formData.travelDateTo && formData.travelDateTo < effectiveStartDate) {
       showFieldError(
         isRegularRoute
           ? "Return date cannot be earlier than the Travel Date."
-          : "Return date cannot be earlier than the departure date.",
+          : isRentalTwoWay
+            ? "Arrival date cannot be earlier than the departure date."
+            : "Return date cannot be earlier than the departure date.",
         '[name="travelDateTo"]'
       );
       return;
@@ -782,7 +908,10 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     }
 
     if (!isPrivateTrip && (!isRegularRoute || seatsForSelectedDate.length === 0) && (passengersCount < 1 || passengersCount > maxSeatsSelectable)) {
-      showFieldError(`Please select between 1 and ${maxSeatsSelectable} passenger(s).`);
+      showFieldError(
+        `Please select between 1 and ${maxSeatsSelectable} passenger(s).`,
+        '[data-error-target="passengers"]'
+      );
       return;
     }
 
@@ -805,6 +934,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
     }
 
     setFormError("");
+    setErrorTarget("");
     setIsSubmitting(true);
 
     const now = new Date().toLocaleString("en-US", {
@@ -854,51 +984,23 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       const bookingData = new FormData();
       bookingData.append("booking_type", "VEHICLE");
       bookingData.append("travel_purpose_id", String(Number(selectedTravelPurposeId)));
-      bookingData.append("vehicle_id", String(Number(item.id)));
       bookingData.append("number_of_people", String(effectivePassengersCount));
       bookingData.append("start_date", effectiveStartDate);
-      if (isRoundTrip && formData.travelDateTo) {
-        bookingData.append("end_date", formData.travelDateTo);
+      const effectiveEndDate =
+        formData.travelDateTo ||
+        (!isRegularRoute && isPrivateTrip && rentalDays > 1
+          ? addDaysToDateStr(effectiveStartDate, rentalDays)
+          : effectiveStartDate);
+      if (effectiveEndDate) {
+        bookingData.append("end_date", effectiveEndDate);
         if (isRegularRoundTrip) {
-          bookingData.append("return_date", formData.travelDateTo);
+          bookingData.append("return_date", effectiveEndDate);
         }
       }
-      if (isRegularRoute) {
-        bookingData.append("trip_type", isRegularRoundTrip ? "ROUND_TRIP" : "ONE_WAY");
-      }
-      if (isRegularRoundTrip) {
-        bookingData.append("return_number_of_people", String(effectiveReturnPassengersCount));
-      }
       bookingData.append("frontend_total_amount", String(totalNpr));
-      bookingData.append(
-        "payment_method",
-        selectedPaymentMethod === "esewa" ? "eSewa" : "Pay Later"
-      );
-      bookingData.append("customer_name", trimmedName);
-      bookingData.append("customer_email", trimmedEmail);
-      bookingData.append("customer_phone", `${formData.phoneCode} ${formData.phone.trim()}`);
-      bookingData.append("nationality", formData.nationality.trim());
-      if (formData.pickupAddress.trim()) {
-        bookingData.append("pickup_address", formData.pickupAddress.trim());
-      }
-      if (!isRegularRoute) {
-        bookingData.append("rental_days", String(Math.max(1, rentalDays)));
-      }
+
       if (vInfo?.rentalRouteVehicleId) {
         bookingData.append("rental_route_vehicle_id", String(vInfo.rentalRouteVehicleId));
-      }
-      if (isRegularRoute && vInfo?.routeId) {
-        bookingData.append("route_id", String(vInfo.routeId));
-      } else if (!isRegularRoute && vInfo?.rentalId) {
-        bookingData.append("rental_id", String(vInfo.rentalId));
-      }
-
-      if (isRegularRoute && (selectedSeatObjects.length > 0 || returnSelectedSeatObjects.length > 0)) {
-        const allBookedSeats = [...selectedSeatObjects, ...returnSelectedSeatObjects];
-        allBookedSeats.forEach((seat, idx) => {
-          bookingData.append(`seat_ids[${idx}]`, String(seat.id));
-          bookingData.append(`seat_names[${idx}]`, seat.seat_name);
-        });
       }
 
       const serviceLabel = isRegularRoute ? "Regular Route Vehicle" : "Vehicle Rental";
@@ -922,21 +1024,46 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
         isRegularRoute && (requestExtraSeats || availableSeatsForDate.length === 0)
           ? " [Extra Seat Request]"
           : "";
-      const rentalDaysTag = !isRegularRoute ? ` [Rental Days: ${Math.max(1, rentalDays)}]` : "";
+      const rentalDaysTag =
+        !isRegularRoute && isPrivateTrip ? ` [Rental Days: ${Math.max(1, rentalDays)}]` : "";
       const notesBase = `[Service: ${serviceLabel}] [Route: ${selectedRoute || "Standard Route"}] [Trip Type: ${tripType}]${scheduleTag}${seatsTag}${returnSeatsTag}${returnPaxTag}${extraSeatTag}${rentalDaysTag}`;
-      bookingData.append(
-        "special_requests",
-        formData.specialNotes.trim()
-          ? `${notesBase} ${formData.specialNotes.trim()}`
-          : notesBase
-      );
+      const finalNotes = formData.specialNotes.trim()
+        ? `${notesBase} ${formData.specialNotes.trim()}`
+        : notesBase;
 
-      // Attach uploaded documents for Vehicle Rental only (not required for Regular Route)
+      // Match CMS FormData structure for both Vehicle Rental & Regular Route (applicant[...] + purpose)
+      bookingData.append("purpose", finalNotes);
+      bookingData.append("applicant[full_name]", trimmedName);
+      bookingData.append("applicant[email]", trimmedEmail);
+      bookingData.append(
+        "applicant[phone_whatsapp]",
+        `${formData.phoneCode} ${formData.phone.trim()}`
+      );
+      bookingData.append("applicant[nationality]", formData.nationality.trim());
+      if (formData.pickupAddress.trim()) {
+        bookingData.append("applicant[pickup_hotel]", formData.pickupAddress.trim());
+      }
+      if (formData.specialNotes.trim()) {
+        bookingData.append("applicant[dietary_health_notes]", formData.specialNotes.trim());
+      }
       if (!isRegularRoute && uploadedFiles.length > 0) {
-        bookingData.append("document", uploadedFiles[0]);
-        uploadedFiles.forEach((file, idx) => {
-          bookingData.append(`documents[${idx}]`, file);
-        });
+        bookingData.append("applicant[document]", uploadedFiles[0]);
+      }
+
+      if (isRegularRoute) {
+        if (isRegularRoundTrip) {
+          bookingData.append("return_number_of_people", String(effectiveReturnPassengersCount));
+        }
+        if (selectedSeatObjects.length > 0) {
+          bookingData.append("route_vehicle_seat_id", String(selectedSeatObjects[0].id));
+        }
+        if (selectedSeatObjects.length > 0 || returnSelectedSeatObjects.length > 0) {
+          const allBookedSeats = [...selectedSeatObjects, ...returnSelectedSeatObjects];
+          allBookedSeats.forEach((seat, idx) => {
+            bookingData.append(`seat_ids[${idx}]`, String(seat.id));
+            bookingData.append(`seat_names[${idx}]`, seat.seat_name);
+          });
+        }
       }
 
       const response = await createBooking(bookingData);
@@ -946,6 +1073,11 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       if (!booking?.id) {
         throw new Error("Booking ID was not returned by the backend.");
       }
+
+      // IMPORTANT: mark booking created synchronously before releasing holds so BroadcastChannel/timer won't fire expiry
+      bookingCreatedRef.current = true;
+      setFormError("");
+      setErrorTarget("");
 
       // IMPORTANT: save real booking ID for payment initiation
       setBookingId(Number(booking.id));
@@ -987,24 +1119,57 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
       const backendErrors = err?.response?.data?.errors as Record<string, string[]> | undefined;
       const firstErrorKey = backendErrors ? Object.keys(backendErrors)[0] : undefined;
       const firstBackendFieldMsg = firstErrorKey ? backendErrors?.[firstErrorKey]?.[0] : undefined;
+      const resolvedMessage =
+        firstBackendFieldMsg ||
+        err?.response?.data?.message ||
+        err?.message ||
+        "Failed to create booking. Please try again.";
       const errorSelectorMap: Record<string, string> = {
         customer_name: '[name="fullName"]',
+        "applicant.full_name": '[name="fullName"]',
         nationality: '[name="nationality"]',
+        "applicant.nationality": '[name="nationality"]',
         customer_email: '[name="email"]',
+        "applicant.email": '[name="email"]',
         customer_phone: '[name="phone"]',
+        "applicant.phone_whatsapp": '[name="phone"]',
         start_date: '[name="travelDateFrom"]',
         end_date: '[name="travelDateTo"]',
         return_date: '[name="travelDateTo"]',
+        number_of_people: '[data-error-target="passengers"]',
+        pickup_address: '[name="pickupAddress"]',
+        "applicant.pickup_hotel": '[name="pickupAddress"]',
         travel_purpose_id: '[name="travelPurposeId"]',
         special_requests: '[name="specialNotes"]',
+        purpose: '[name="specialNotes"]',
+        "applicant.dietary_health_notes": '[name="specialNotes"]',
+        document: '[data-error-target="document"]',
+        "applicant.document": '[data-error-target="document"]',
       };
-      showFieldError(
-        firstBackendFieldMsg ||
-          err?.response?.data?.message ||
-          err?.message ||
-          "Failed to create booking. Please try again.",
-        firstErrorKey ? errorSelectorMap[firstErrorKey] : undefined
-      );
+      const inferSelectorFromMessage = (msg: string): string | undefined => {
+        const lower = msg.toLowerCase();
+        if (lower.includes("end date") || lower.includes("arrival date") || lower.includes("return date")) {
+          return '[name="travelDateTo"]';
+        }
+        if (lower.includes("start date") || lower.includes("departure date") || lower.includes("travel date")) {
+          return '[name="travelDateFrom"]';
+        }
+        if (lower.includes("email")) return '[name="email"]';
+        if (lower.includes("phone") || lower.includes("whatsapp")) return '[name="phone"]';
+        if (lower.includes("name")) return '[name="fullName"]';
+        if (lower.includes("nationality")) return '[name="nationality"]';
+        if (lower.includes("travel purpose") || lower.includes("purpose")) return '[name="travelPurposeId"]';
+        if (lower.includes("passenger") || lower.includes("people") || lower.includes("capacity")) {
+          return '[data-error-target="passengers"]';
+        }
+        if (lower.includes("seat")) return '[data-error-target="seats"]';
+        if (lower.includes("document") || lower.includes("file")) return '[data-error-target="document"]';
+        return undefined;
+      };
+      const resolvedSelector =
+        (firstErrorKey ? errorSelectorMap[firstErrorKey] : undefined) ||
+        inferSelectorFromMessage(resolvedMessage);
+      showFieldError(resolvedMessage, resolvedSelector);
     } finally {
       setIsSubmitting(false);
     }
@@ -1693,7 +1858,13 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
               <span className="bg-[#E11D48] text-white font-extrabold px-3 py-1 rounded-full shadow-sm ml-auto flex items-baseline gap-1">
                 {unitPriceFormatted}
                 <span className="text-[10px] font-semibold text-red-200">
-                  {isRegularRoute ? "/ person" : "/ day"}
+                  {isRegularRoute
+                    ? "/ person"
+                    : isPrivateTrip
+                      ? "/ per day"
+                      : isRentalTwoWay
+                        ? "/ round trip"
+                        : "/ per trip"}
                 </span>
               </span>
             </div>
@@ -1707,6 +1878,12 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                PAYMENT METHOD VIEW (eSewa & Pay Later)
                ======================================================================= */
             <div className="space-y-3">
+              {formError && (
+                <div ref={errorBannerRef} className="p-3 bg-red-50 border border-red-200 text-red-700 text-xs rounded-xl flex items-start gap-2">
+                  <AlertCircle size={15} className="flex-shrink-0 text-red-500 mt-0.5" />
+                  <span className="leading-snug">{formError}</span>
+                </div>
+              )}
               <PaymentMethod
                 bookingReference={submissionId}
                 packageTitle={item.title}
@@ -1975,9 +2152,12 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                     placeholder="e.g. Ram Sharma"
                     value={formData.fullName}
                     onChange={handleChange}
-                    className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
+                    className={`w-full h-10 pl-9 pr-3 bg-gray-50 border rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition ${
+                      hasFieldError('[name="fullName"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                    }`}
                   />
                 </div>
+                {renderInlineFieldError('[name="fullName"]')}
               </div>
 
               {/* 2. Nationality */}
@@ -1994,9 +2174,12 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                     placeholder="e.g. Nepali, Indian, American"
                     value={formData.nationality}
                     onChange={handleChange}
-                    className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
+                    className={`w-full h-10 pl-9 pr-3 bg-gray-50 border rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition ${
+                      hasFieldError('[name="nationality"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                    }`}
                   />
                 </div>
+                {renderInlineFieldError('[name="nationality"]')}
               </div>
 
               {/* 3. Email + Phone Number */}
@@ -2014,15 +2197,22 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                       placeholder="name@example.com"
                       value={formData.email}
                       onChange={handleChange}
-                      className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
+                      className={`w-full h-10 pl-9 pr-3 bg-gray-50 border rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition ${
+                        hasFieldError('[name="email"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                      }`}
                     />
                   </div>
+                  {renderInlineFieldError('[name="email"]')}
                 </div>
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Phone / WhatsApp <span className="text-[#E11D48]">*</span>
                   </label>
-                  <div className="flex items-stretch border border-gray-200 rounded-xl bg-white focus-within:border-[#2D1347] focus-within:ring-2 focus-within:ring-purple-100 transition-all overflow-hidden h-10">
+                  <div
+                    className={`flex items-stretch border rounded-xl bg-white focus-within:border-[#2D1347] focus-within:ring-2 focus-within:ring-purple-100 transition-all overflow-hidden h-10 ${
+                      hasFieldError('[name="phone"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                    }`}
+                  >
                     <select
                       name="phoneCode"
                       value={formData.phoneCode}
@@ -2046,14 +2236,21 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                       className="flex-1 min-w-0 px-3 bg-white text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:outline-none"
                     />
                   </div>
+                  {renderInlineFieldError('[name="phone"]')}
                 </div>
               </div>
 
               {/* 4. Travel Date(s) */}
-              <div className={`grid grid-cols-1 ${isRoundTrip ? "sm:grid-cols-2" : ""} gap-3`}>
+              <div className={`grid grid-cols-1 ${showToDate ? "sm:grid-cols-2" : ""} gap-3`}>
                 <div>
                   <label className="block text-xs font-bold text-gray-700 mb-1">
-                    {isRegularRoute ? "Travel Date" : "Travel Date (From)"}{" "}
+                    {isRegularRoute
+                      ? "Travel Date"
+                      : isRentalTwoWay
+                        ? "Departure Date"
+                        : isRentalOneWay
+                          ? "Travel Date"
+                          : "Travel Date (From)"}{" "}
                     <span className="text-[#E11D48]">*</span>
                   </label>
                   <div className="relative">
@@ -2062,41 +2259,54 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                       type="date"
                       name="travelDateFrom"
                       required
-                      min={
-                        vInfo?.availableFrom && vInfo.availableFrom > new Date().toISOString().split("T")[0]
+                      min={(() => {
+                        const earliestDay =
+                          isRegularRoute && isTodayPastDepartureCutoff(vInfo?.startTime, 30)
+                            ? getLocalTomorrowStr()
+                            : getLocalTodayStr();
+                        return vInfo?.availableFrom && vInfo.availableFrom > earliestDay
                           ? vInfo.availableFrom
-                          : new Date().toISOString().split("T")[0]
-                      }
+                          : earliestDay;
+                      })()}
                       max={vInfo?.availableTo || undefined}
                       value={formData.travelDateFrom || formData.travelDate}
                       onChange={(e) => {
                         const nextFrom = e.target.value;
+                        if (formError) setFormError("");
+                        if (errorTarget) setErrorTarget("");
                         releaseMySeatHolds();
                         setSelectedSeatIds([]);
                         setReturnSelectedSeatIds([]);
                         const currentTo = formData.travelDateTo;
-                        const nextTo = isRoundTrip && currentTo && nextFrom && currentTo < nextFrom ? nextFrom : currentTo;
-                        if (!isRegularRoute) {
+                        const nextTo = showToDate && currentTo && nextFrom && currentTo < nextFrom ? nextFrom : currentTo;
+                        if (isPrivateTrip) {
                           setRentalDays(calcInclusiveDays(nextFrom, nextTo));
                         }
                         setFormData((prev) => ({
                           ...prev,
                           travelDateFrom: nextFrom,
                           travelDate: nextFrom,
-                          travelDateTo: isRoundTrip ? nextTo : "",
+                          travelDateTo: showToDate ? nextTo : "",
                         }));
                       }}
-                      className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
+                      className={`w-full h-10 pl-9 pr-3 bg-gray-50 border rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition ${
+                        hasFieldError('[name="travelDateFrom"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                      }`}
                     />
                   </div>
+                  {renderInlineFieldError('[name="travelDateFrom"]')}
                 </div>
 
-                {isRoundTrip && (
+                {showToDate && (
                   <div>
                     <label className="block text-xs font-bold text-gray-700 mb-1">
                       {isRegularRoute ? (
                         <>
                           Return Date <span className="text-[#E11D48]">*</span>
+                        </>
+                      ) : isRentalTwoWay ? (
+                        <>
+                          Arrival Date <span className="text-[#E11D48]">*</span>
                         </>
                       ) : (
                         <>
@@ -2109,18 +2319,27 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                       <input
                         type="date"
                         name="travelDateTo"
-                        required={isRegularRoundTrip}
+                        required={isRegularRoundTrip || isRentalTwoWay}
                         value={formData.travelDateTo || ""}
-                        min={formData.travelDateFrom || formData.travelDate || new Date().toISOString().split("T")[0]}
+                        min={(() => {
+                          const earliestDay =
+                            isRegularRoute && isTodayPastDepartureCutoff(vInfo?.startTime, 30)
+                              ? getLocalTomorrowStr()
+                              : getLocalTodayStr();
+                          const fromDate = formData.travelDateFrom || formData.travelDate;
+                          return fromDate && fromDate > earliestDay ? fromDate : earliestDay;
+                        })()}
                         max={vInfo?.availableTo || undefined}
                         onChange={(e) => {
                           const nextTo = e.target.value;
+                          if (formError) setFormError("");
+                          if (errorTarget) setErrorTarget("");
                           const fromDate = formData.travelDateFrom || formData.travelDate;
                           if (returnSelectedSeatIds.length > 0) {
                             releaseMySeatHolds(returnSelectedSeatIds);
                             setReturnSelectedSeatIds([]);
                           }
-                          if (!isRegularRoute) {
+                          if (isPrivateTrip) {
                             setRentalDays(nextTo ? calcInclusiveDays(fromDate, nextTo) : 1);
                           }
                           setFormData((prev) => ({
@@ -2128,16 +2347,24 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                             travelDateTo: nextTo,
                           }));
                         }}
-                        className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition"
+                        className={`w-full h-10 pl-9 pr-3 bg-gray-50 border rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition ${
+                          hasFieldError('[name="travelDateTo"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                        }`}
                       />
                     </div>
+                    {renderInlineFieldError('[name="travelDateTo"]')}
                   </div>
                 )}
               </div>
 
               {/* Regular Route Live Seat Selection */}
               {isRegularRoute && (
-                <div data-error-target="seats" className="bg-gray-50/90 border border-gray-200 rounded-xl p-3 sm:p-3.5 space-y-3">
+                <div
+                  data-error-target="seats"
+                  className={`bg-gray-50/90 border rounded-xl p-3 sm:p-3.5 space-y-3 ${
+                    hasFieldError('[data-error-target="seats"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                  }`}
+                >
                   <div className="flex items-center justify-between gap-2 flex-wrap">
                     <div>
                       <span className="block text-xs font-bold text-[#200B3B]">
@@ -2260,7 +2487,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                                   : "bg-white border-purple-200 text-[#200B3B] hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer"
                               }`}
                           >
-                            <span className={`block text-xs font-extrabold leading-tight ${isBooked ? "line-through" : ""}`}>
+                            <span className="block text-xs font-extrabold leading-tight">
                               {formatSeatDisplayName(seat.seat_name)}
                             </span>
                             <span
@@ -2388,7 +2615,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                                 : "bg-white border-purple-200 text-[#200B3B] hover:border-emerald-500 hover:bg-emerald-50/40 cursor-pointer"
                             }`}
                         >
-                          <span className={`block text-xs font-extrabold leading-tight ${isBooked ? "line-through" : ""}`}>
+                          <span className="block text-xs font-extrabold leading-tight">
                             {formatSeatDisplayName(seat.seat_name)}
                           </span>
                           <span
@@ -2419,68 +2646,75 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                 </div>
               )}
 
-              {/* Vehicle Rental: Per Day Option & Passenger Count */}
+              {/* Vehicle Rental: Per Day Option (Private only) & Passenger Count */}
               {!isRegularRoute && (
-                <div className="bg-gray-50/90 border border-gray-200 rounded-xl p-3 sm:p-3.5 space-y-3">
-                  {/* Per Day Selector */}
-                  <div className="flex items-center justify-between gap-3 flex-wrap">
-                    <div className="flex-1 min-w-[200px]">
-                      <label className="block text-xs font-bold text-gray-800">
-                        No. of Days
-                      </label>
-                      <span className="text-[10.5px] text-gray-500 font-medium">
-                        Vehicle rental is priced per day
-                      </span>
-                    </div>
+                <div
+                  data-error-target="passengers"
+                  className={`bg-gray-50/90 border rounded-xl p-3 sm:p-3.5 space-y-3 ${
+                    hasFieldError('[data-error-target="passengers"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                  }`}
+                >
+                  {/* Per Day Selector (only for Private trips) */}
+                  {isPrivateTrip && (
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <div className="flex-1 min-w-[200px]">
+                        <label className="block text-xs font-bold text-gray-800">
+                          No. of Days
+                        </label>
+                        <span className="text-[10.5px] text-gray-500 font-medium">
+                          Vehicle rental is priced per day
+                        </span>
+                      </div>
 
-                    <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl p-1 shadow-2xs">
-                      <button
-                        type="button"
-                        disabled={rentalDays <= 1}
-                        onClick={() => {
-                          const nextDays = Math.max(1, rentalDays - 1);
-                          setRentalDays(nextDays);
-                          const fromDate = formData.travelDateFrom || formData.travelDate;
-                          if (fromDate) {
-                            const nextTo = addDaysToDateStr(fromDate, nextDays);
-                            setFormData((prev) => ({ ...prev, travelDateTo: nextTo }));
-                          }
-                        }}
-                        className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
-                      >
-                        −
-                      </button>
-                      <span className="w-10 text-center font-black text-sm text-[#200B3B]">
-                        {rentalDays}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={(() => {
-                          if (rentalDays >= 90) return true;
-                          const fromDate = formData.travelDateFrom || formData.travelDate;
-                          if (fromDate && vInfo?.availableTo) {
-                            return addDaysToDateStr(fromDate, rentalDays + 1) > vInfo.availableTo;
-                          }
-                          return false;
-                        })()}
-                        onClick={() => {
-                          const nextDays = Math.min(90, rentalDays + 1);
-                          setRentalDays(nextDays);
-                          const fromDate = formData.travelDateFrom || formData.travelDate;
-                          if (fromDate) {
-                            const nextTo = addDaysToDateStr(fromDate, nextDays);
-                            setFormData((prev) => ({ ...prev, travelDateTo: nextTo }));
-                          }
-                        }}
-                        className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
-                      >
-                        +
-                      </button>
+                      <div className="flex items-center gap-2 bg-white border border-gray-200 rounded-xl p-1 shadow-2xs">
+                        <button
+                          type="button"
+                          disabled={rentalDays <= 1}
+                          onClick={() => {
+                            const nextDays = Math.max(1, rentalDays - 1);
+                            setRentalDays(nextDays);
+                            const fromDate = formData.travelDateFrom || formData.travelDate;
+                            if (fromDate) {
+                              const nextTo = addDaysToDateStr(fromDate, nextDays);
+                              setFormData((prev) => ({ ...prev, travelDateTo: nextTo }));
+                            }
+                          }}
+                          className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
+                        >
+                          −
+                        </button>
+                        <span className="w-10 text-center font-black text-sm text-[#200B3B]">
+                          {rentalDays}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={(() => {
+                            if (rentalDays >= 90) return true;
+                            const fromDate = formData.travelDateFrom || formData.travelDate;
+                            if (fromDate && vInfo?.availableTo) {
+                              return addDaysToDateStr(fromDate, rentalDays + 1) > vInfo.availableTo;
+                            }
+                            return false;
+                          })()}
+                          onClick={() => {
+                            const nextDays = Math.min(90, rentalDays + 1);
+                            setRentalDays(nextDays);
+                            const fromDate = formData.travelDateFrom || formData.travelDate;
+                            if (fromDate) {
+                              const nextTo = addDaysToDateStr(fromDate, nextDays);
+                              setFormData((prev) => ({ ...prev, travelDateTo: nextTo }));
+                            }
+                          }}
+                          className="w-7 h-7 rounded-lg bg-gray-100 hover:bg-gray-200 disabled:opacity-40 disabled:cursor-not-allowed font-bold text-sm text-[#2D1347] flex items-center justify-center transition-all cursor-pointer"
+                        >
+                          +
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
 
                   {/* Passengers Count (informational up to vehicle capacity) */}
-                  <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-gray-200">
+                  <div className={`flex items-center justify-between gap-3 flex-wrap ${isPrivateTrip ? "pt-2 border-t border-gray-200" : ""}`}>
                     <div className="flex-1 min-w-[200px]">
                       <label className="block text-xs font-bold text-gray-800">
                         No. of Passengers <span className="text-[10px] font-normal text-gray-400">(Max {totalSeats} seats)</span>
@@ -2691,8 +2925,11 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                     onChange={(e) => {
                       setSelectedTravelPurposeId(e.target.value);
                       if (formError) setFormError("");
+                      if (errorTarget) setErrorTarget("");
                     }}
-                    className="w-full h-10 pl-9 pr-3 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition disabled:opacity-60"
+                    className={`w-full h-10 pl-9 pr-3 bg-gray-50 border rounded-xl text-xs text-gray-800 focus:bg-white focus:border-[#2D1347] focus:outline-none transition disabled:opacity-60 ${
+                      hasFieldError('[name="travelPurposeId"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                    }`}
                   >
                     <option value="">
                       {travelPurposesLoading
@@ -2708,6 +2945,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                     ))}
                   </select>
                 </div>
+                {renderInlineFieldError('[name="travelPurposeId"]')}
               </div>
 
               {/* 6. Special Notes / Seat Request Description */}
@@ -2734,14 +2972,17 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                     }
                     value={formData.specialNotes}
                     onChange={handleChange}
-                    className="w-full pl-9 pr-3 py-2.5 bg-gray-50 border border-gray-200 rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition resize-none"
+                    className={`w-full pl-9 pr-3 py-2.5 bg-gray-50 border rounded-xl text-xs text-gray-800 placeholder:text-[11px] placeholder:font-normal placeholder:text-gray-400 focus:bg-white focus:border-[#2D1347] focus:outline-none transition resize-none ${
+                      hasFieldError('[name="specialNotes"]') ? "border-red-500 ring-2 ring-red-200" : "border-gray-200"
+                    }`}
                   />
                 </div>
+                {renderInlineFieldError('[name="specialNotes"]')}
               </div>
 
               {/* 7. Attach Documents (Vehicle Rental only; not required for Regular Route) */}
               {!isRegularRoute && (
-                <div>
+                <div data-error-target="document">
                   <label className="block text-xs font-bold text-gray-700 mb-1">
                     Attach Documents <span className="text-gray-400 font-normal">(ID / Passport / Driving License)</span>
                   </label>
@@ -2749,7 +2990,11 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                     onDrop={handleDrop}
                     onDragOver={(e) => e.preventDefault()}
                     onClick={() => fileInputRef.current?.click()}
-                    className="border-2 border-dashed border-gray-200 hover:border-[#E11D48] rounded-xl p-3 text-center bg-gray-50/50 hover:bg-pink-50/20 transition cursor-pointer"
+                    className={`border-2 border-dashed rounded-xl p-3 text-center bg-gray-50/50 hover:bg-pink-50/20 transition cursor-pointer ${
+                      hasFieldError('[data-error-target="document"]')
+                        ? "border-red-500 ring-2 ring-red-200 bg-red-50/40"
+                        : "border-gray-200 hover:border-[#E11D48]"
+                    }`}
                   >
                     <input
                       type="file"
@@ -2786,6 +3031,7 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                       ))}
                     </div>
                   )}
+                  {renderInlineFieldError('[data-error-target="document"]')}
                 </div>
               )}
 
@@ -2794,7 +3040,11 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
                 <div className="w-full">
                   <p className="text-[10px] font-bold text-gray-400 uppercase tracking-wider">
                     {!isRegularRoute
-                      ? `Estimated Total (${rentalDays} Day${rentalDays > 1 ? "s" : ""} × ${unitPriceFormatted} / day)`
+                      ? isPrivateTrip
+                        ? `Estimated Total (${rentalDays} Day${rentalDays > 1 ? "s" : ""} × ${unitPriceFormatted} / day)`
+                        : isRentalTwoWay
+                          ? `Estimated Total (Round Trip)`
+                          : `Estimated Total (One Way · Per Trip)`
                       : isRoundTrip
                         ? `Estimated Total (Round Trip · Travel + Return)`
                         : selectedSeatObjects.length > 0
@@ -2811,18 +3061,27 @@ export const VehicleRentalBookingModal: React.FC<VehicleRentalBookingModalProps>
               </div>
 
               {/* Terms */}
-              <label className="flex items-start gap-2 text-xs text-gray-600 cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  name="termsAgreed"
-                  checked={formData.termsAgreed}
-                  onChange={handleChange}
-                  className="mt-0.5 rounded text-[#E11D48] focus:ring-[#E11D48] cursor-pointer"
-                />
-                <span>
-                  I agree to Trip Himalaya's booking terms, 24-hour cancellation policy, and confirm the traveler information is accurate.
-                </span>
-              </label>
+              <div>
+                <label
+                  className={`flex items-start gap-2 text-xs cursor-pointer select-none rounded-xl p-2 -m-2 transition ${
+                    hasFieldError('[name="termsAgreed"]')
+                      ? "bg-red-50 border border-red-300 text-red-700"
+                      : "text-gray-600"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    name="termsAgreed"
+                    checked={formData.termsAgreed}
+                    onChange={handleChange}
+                    className="mt-0.5 rounded text-[#E11D48] focus:ring-[#E11D48] cursor-pointer"
+                  />
+                  <span>
+                    I agree to Trip Himalaya's booking terms, 24-hour cancellation policy, and confirm the traveler information is accurate.
+                  </span>
+                </label>
+                {renderInlineFieldError('[name="termsAgreed"]')}
+              </div>
 
               {/* Submit Button */}
               <button

@@ -767,6 +767,7 @@ const DashboardBookingStatus: React.FC<DashboardBookingStatusProps> = ({ mode = 
                       <th className="px-3 py-3 text-left text-[10px] font-black text-slate-400 uppercase">Contact</th>
                       <th className="px-3 py-3 text-left text-[10px] font-black text-slate-400 uppercase">Booked Package / Service</th>
                       <th className="px-3 py-3 text-left text-[10px] font-black text-slate-400 uppercase">Price</th>
+                      <th className="px-3 py-3 text-left text-[10px] font-black text-slate-400 uppercase">Booking Status</th>
                       <th className="px-3 py-3 text-left text-[10px] font-black text-slate-400 uppercase">Payment Status</th>
                       <th className="px-3 py-3 text-center text-[10px] font-black text-slate-400 uppercase">Action</th>
                     </tr>
@@ -782,6 +783,7 @@ const DashboardBookingStatus: React.FC<DashboardBookingStatusProps> = ({ mode = 
                         <td className="px-3 py-3 text-slate-500 font-mono whitespace-nowrap">{booking.contact}</td>
                         <td className="px-3 py-3 max-w-[220px]"><p className="font-bold text-slate-800">{booking.itemLabel}</p>{booking.itemSub && <p className="text-[10px] text-slate-500 mt-0.5">{booking.itemSub}</p>}</td>
                         <td className="px-3 py-3 font-black text-slate-900 whitespace-nowrap">{booking.price}</td>
+                        <td className="px-3 py-3"><span className={`text-[10px] font-black px-2.5 py-1 rounded-full border uppercase ${statusClass(booking.bookingStatus)}`}>{booking.bookingStatus}</span></td>
                         <td className="px-3 py-3"><span className={`text-[10px] font-black px-2.5 py-1 rounded-full border uppercase ${statusClass(booking.paymentStatus)}`}>{booking.paymentStatus}</span></td>
                         <td className="px-3 py-3 text-center"><button type="button" onClick={() => handleViewDetails(booking)} className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-gradient-to-r from-[#FF2A75] to-[#E91E63] text-white text-[10px] font-black uppercase"><Eye size={11} /> View Details</button></td>
                       </tr>

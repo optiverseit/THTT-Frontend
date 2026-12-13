@@ -862,12 +862,44 @@ function formatDetailedDoc(doc: KnowledgeDocument, query: string): string {
     if (excs.length > 0) {
       return `**${doc.title} — Not Included / Exclusions**\n${excs.map((exc) => `• ${exc}`).join("\n")}`;
     }
+    const contentMatch = doc.content.match(/Excluded\s*\/\s*Exclusions:\s*([^.]+)/i);
+    if (contentMatch?.[1]) {
+      const items = contentMatch[1].split(",").map((s) => s.trim()).filter(Boolean);
+      if (items.length > 0) {
+        return `**${doc.title} — Not Included / Exclusions**\n${items.map((exc) => `• ${exc}`).join("\n")}`;
+      }
+    }
+    const liveDomDoc = vectorDb.getDocsByType("live_dom").find((d) => d.url === doc.url);
+    if (liveDomDoc) {
+      const idx = liveDomDoc.content.search(/What's Excluded|Exclusions|Not Included/i);
+      if (idx >= 0) {
+        return `**${doc.title} — Not Included / Exclusions**\n${liveDomDoc.content.slice(idx, idx + 600).trim()}`;
+      }
+    }
+    const team = getTeamInfo(String(doc.metadata.department || "Tours & Trekking Team"));
+    return `Exclusion details for **${doc.title}** are not listed separately.\n\nPlease contact our **${team.name}** at **+977-${team.phone}** (${team.email}) for full details.`;
   }
   if (/(includ|inlcud|inclusion)/.test(norm)) {
     const incs = Array.isArray(doc.metadata.inclusions) ? (doc.metadata.inclusions as string[]) : [];
     if (incs.length > 0) {
       return `**${doc.title} — Included / Inclusions**\n${incs.map((inc) => `• ${inc}`).join("\n")}`;
     }
+    const contentMatch = doc.content.match(/Included\s*\/\s*Inclusions:\s*([^.]+)/i);
+    if (contentMatch?.[1]) {
+      const items = contentMatch[1].split(",").map((s) => s.trim()).filter(Boolean);
+      if (items.length > 0) {
+        return `**${doc.title} — Included / Inclusions**\n${items.map((inc) => `• ${inc}`).join("\n")}`;
+      }
+    }
+    const liveDomDoc = vectorDb.getDocsByType("live_dom").find((d) => d.url === doc.url);
+    if (liveDomDoc) {
+      const idx = liveDomDoc.content.search(/What's Included|Inclusions|Included/i);
+      if (idx >= 0) {
+        return `**${doc.title} — Included / Inclusions**\n${liveDomDoc.content.slice(idx, idx + 600).trim()}`;
+      }
+    }
+    const team = getTeamInfo(String(doc.metadata.department || "Tours & Trekking Team"));
+    return `Inclusion details for **${doc.title}** are not listed separately.\n\nPlease contact our **${team.name}** at **+977-${team.phone}** (${team.email}) for full details.`;
   }
   if (/(document|documents|documnt|requirement|requirements|paperwork)/.test(norm)) {
     const docsList = Array.isArray(doc.metadata.documents) ? (doc.metadata.documents as string[]) : [];
@@ -1640,48 +1672,65 @@ export function answerQuestion(
     }
 
     if (matchedDocs.length > 1) {
-      // Prioritize items that have an explicit price over "On Request"
-      const sortedDocs = [...matchedDocs].sort((a, b) => {
-        const aHasPrice = a.metadata.price && a.metadata.price !== "On Request" ? 1 : 0;
-        const bHasPrice = b.metadata.price && b.metadata.price !== "On Request" ? 1 : 0;
-        return bHasPrice - aHasPrice;
+      const normalizedQuery = normalizeText(trimmed);
+      const exactFullTitleMatches = matchedDocs.filter((doc) => {
+        const normTitle = normalizeText(doc.title);
+        return normTitle.length >= 4 && normalizedQuery.includes(normTitle);
       });
-      const displayDocs = sortedDocs.slice(0, 10);
-      const listLines = displayDocs
-        .map((doc) => {
-          const priceLabel = doc.metadata.price || "On Request";
-          const durationPart = doc.metadata.duration ? ` • ${doc.metadata.duration}` : "";
-          return `• **${doc.title}** (${doc.category}) — **Price:** ${priceLabel}${durationPart}`;
-        })
-        .join("\n");
+      const longestExactMatch = exactFullTitleMatches.sort(
+        (a, b) => normalizeText(b.title).length - normalizeText(a.title).length
+      )[0];
+      const maxOtherLen = matchedDocs
+        .filter((d) => d.id !== longestExactMatch?.id)
+        .reduce((max, d) => Math.max(max, normalizeText(d.title).length), 0);
+      const hasUniqueLongestExactTitle =
+        Boolean(longestExactMatch) &&
+        normalizeText(longestExactMatch.title).length > maxOtherLen;
 
-      return {
-        role: "assistant",
-        text:
-          `I found **${matchedDocs.length}** matching options:\n\n` +
-          `${listLines}\n\n` +
-          `You can book any of these directly on our website using eSewa, Khalti, or Pay Later after logging in.`,
-        sources: displayDocs.map((doc) => ({
-          title: doc.title,
-          category: doc.category,
-          url: doc.url,
-          price: doc.metadata.price,
-          duration: doc.metadata.duration,
-        })),
-        suggestedActions: [
-          {
-            label: "Request Quote / Inquiry",
-            type: "open_lead_form",
-            value: team.name,
-          },
-          {
-            label: "Ask on WhatsApp",
-            type: "whatsapp",
-            value: `Hello Trip Himalaya (${team.name})! I would like more details about: ${displayDocs.map((d) => d.title).join(", ")}`,
-          },
-        ],
-        confidence: 95,
-      };
+      if (!hasUniqueLongestExactTitle) {
+        // Prioritize items that have an explicit price over "On Request"
+        const sortedDocs = [...matchedDocs].sort((a, b) => {
+          const aHasPrice = a.metadata.price && a.metadata.price !== "On Request" ? 1 : 0;
+          const bHasPrice = b.metadata.price && b.metadata.price !== "On Request" ? 1 : 0;
+          return bHasPrice - aHasPrice;
+        });
+        const displayDocs = sortedDocs.slice(0, 10);
+        const listLines = displayDocs
+          .map((doc) => {
+            const priceLabel = doc.metadata.price || "On Request";
+            const durationPart = doc.metadata.duration ? ` • ${doc.metadata.duration}` : "";
+            return `• **${doc.title}** (${doc.category}) — **Price:** ${priceLabel}${durationPart}`;
+          })
+          .join("\n");
+
+        return {
+          role: "assistant",
+          text:
+            `I found **${matchedDocs.length}** matching options:\n\n` +
+            `${listLines}\n\n` +
+            `You can book any of these directly on our website using eSewa, Khalti, or Pay Later after logging in.`,
+          sources: displayDocs.map((doc) => ({
+            title: doc.title,
+            category: doc.category,
+            url: doc.url,
+            price: doc.metadata.price,
+            duration: doc.metadata.duration,
+          })),
+          suggestedActions: [
+            {
+              label: "Request Quote / Inquiry",
+              type: "open_lead_form",
+              value: team.name,
+            },
+            {
+              label: "Ask on WhatsApp",
+              type: "whatsapp",
+              value: `Hello Trip Himalaya (${team.name})! I would like more details about: ${displayDocs.map((d) => d.title).join(", ")}`,
+            },
+          ],
+          confidence: 95,
+        };
+      }
     }
   }
 

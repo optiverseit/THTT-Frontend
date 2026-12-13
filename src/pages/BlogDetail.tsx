@@ -17,6 +17,7 @@ import { shareToPlatform } from "../utils/shareUtils";
 import { SEO } from "../components/reusable";
 import { getBlogById, getBlogs } from "../api/BackendApi";
 import { getBlogUrl, slugify } from "../utils/slugUtils";
+import { sanitizeHtml } from "../utils/sanitizeHtml";
 
 export interface BlogInsightItem {
   id?: number | string;
@@ -124,10 +125,12 @@ const parseInsights = (rawInsights: any): BlogInsightItem[] => {
 
 const cleanHtmlContent = (html?: string): string => {
   if (!html) return "";
-  return html
-    // Replace non-breaking spaces inserted by WYSIWYG editors with normal spaces so text wraps properly
-    .replace(/&nbsp;|\u00A0/g, " ")
-    .trim();
+  return sanitizeHtml(
+    html
+      // Replace non-breaking spaces inserted by WYSIWYG editors with normal spaces so text wraps properly
+      .replace(/&nbsp;|\u00A0/g, " ")
+      .trim()
+  );
 };
 
 const BlogDetailMore: React.FC = () => {

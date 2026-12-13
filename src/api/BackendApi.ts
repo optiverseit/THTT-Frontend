@@ -902,6 +902,15 @@ export const getPageTestimonials = (pageName: string) => {
     });
 };
 
+// ==========================================
+// SERVER-SIDE AI ASSISTANT INDEX
+// ==========================================
+export const getAssistantIndex = (refresh = false) => {
+  return axiosInstance.get("/assistant/index", {
+    params: refresh ? { refresh: 1 } : undefined,
+  });
+};
+
 
 
 

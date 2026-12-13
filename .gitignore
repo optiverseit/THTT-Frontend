@@ -23,3 +23,12 @@ lerna-debug.log*
 *.sw?
 .env
 .env.production
+
+# AI assistant instructions & temporary scratch/generator files
+AGENTS.md
+GEMINI.md
+scratch/
+scratch_recent.txt
+scratch_tail.txt
+generate_docx.py
+generate_packages_docx.py

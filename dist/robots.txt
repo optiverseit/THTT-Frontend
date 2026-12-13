@@ -2,7 +2,6 @@ User-agent: *
 Allow: /
 Disallow: /api/
 Disallow: /dashboard/
-Disallow: /cgi-bin/
 Disallow: /*.json$
 
 # Block aggressive commercial scrapers & bad bots

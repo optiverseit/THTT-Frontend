@@ -518,6 +518,21 @@ const ServiceDetail: React.FC = () => {
   const [dynamicToLocations, setDynamicToLocations] = useState<string[]>([]);
   const [dynamicVehicleTypes, setDynamicVehicleTypes] = useState<string[]>([]);
   const [dynamicVehicleClasses, setDynamicVehicleClasses] = useState<string[]>([]);
+  const [isVehicleClassDropdownOpen, setIsVehicleClassDropdownOpen] = useState(false);
+  const vehicleClassDropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutsideClick = (event: MouseEvent) => {
+      if (
+        vehicleClassDropdownRef.current &&
+        !vehicleClassDropdownRef.current.contains(event.target as Node)
+      ) {
+        setIsVehicleClassDropdownOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutsideClick);
+    return () => document.removeEventListener("mousedown", handleOutsideClick);
+  }, []);
 
   // Case-insensitive deduplication & Title-Case normalization
   const dedupeLocationsCaseInsensitive = (items: string[]): string[] => {
@@ -1874,43 +1889,109 @@ const ServiceDetail: React.FC = () => {
               )}
 
               {/* VEHICLE CLASS (Vehicle Rental) / VEHICLE TYPE (Regular Route) */}
-              <div className="flex items-center gap-2.5 flex-1 px-4 py-3">
+              <div
+                ref={vehicleClassDropdownRef}
+                className="relative flex items-center gap-2.5 flex-1 px-4 py-3"
+              >
                 <Car size={16} className="text-pink-500 flex-shrink-0" />
-                <div className="flex flex-col w-full">
+                <div className="flex flex-col w-full text-left">
                   <label className="text-[9px] text-gray-400 font-bold uppercase tracking-wider">
                     {vehicleServiceTab === "vehicle-rental" ? "VEHICLE CLASS" : "VEHICLE TYPE"}
                   </label>
-                  <select
-                    value={vehicleType}
-                    onChange={(e) => setVehicleType(e.target.value)}
-                    className="text-xs font-medium text-gray-700 bg-transparent focus:outline-none py-0.5 cursor-pointer"
-                  >
-                    {vehicleServiceTab === "vehicle-rental" ? (
-                      <>
-                        <option value="">Any Class – Show All</option>
-                        {(dynamicVehicleClasses.length > 0
+                  {vehicleServiceTab === "vehicle-rental" ? (
+                    (() => {
+                      const classOptions =
+                        dynamicVehicleClasses.length > 0
                           ? dynamicVehicleClasses
-                          : ["Economic", "Comfort", "Luxury"]
-                        ).map((cls) => (
-                          <option key={cls} value={cls.toLowerCase()}>
-                            {cls}
-                          </option>
-                        ))}
-                      </>
-                    ) : (
-                      <>
-                        <option value="">Any Vehicle</option>
-                        {(dynamicVehicleTypes.length > 0
-                          ? dynamicVehicleTypes
-                          : ["Sedan", "4WD SUV", "HiAce", "Bus"]
-                        ).map((t) => (
-                          <option key={t} value={t.toLowerCase()}>
-                            {t}
-                          </option>
-                        ))}
-                      </>
-                    )}
-                  </select>
+                          : ["Economic", "Comfort", "Luxury"];
+                      const selectedLabel =
+                        classOptions.find(
+                          (cls) => cls.toLowerCase() === vehicleType.toLowerCase()
+                        ) || "Any Class – Show All";
+                      const isScrollable = classOptions.length > 6;
+
+                      return (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setIsVehicleClassDropdownOpen((prev) => !prev)
+                            }
+                            className="flex items-center justify-between gap-2 text-xs font-medium text-gray-700 bg-transparent focus:outline-none py-0.5 cursor-pointer w-full text-left"
+                          >
+                            <span className="truncate">{selectedLabel}</span>
+                            <ChevronDown
+                              size={14}
+                              className={`text-gray-400 flex-shrink-0 transition-transform ${
+                                isVehicleClassDropdownOpen ? "rotate-180" : ""
+                              }`}
+                            />
+                          </button>
+
+                          {isVehicleClassDropdownOpen && (
+                            <div
+                              className={`absolute left-0 top-full mt-1.5 w-full min-w-[200px] bg-white border border-gray-200 rounded-xl shadow-xl z-50 py-1 ${
+                                isScrollable ? "max-h-56 overflow-y-auto" : ""
+                              }`}
+                            >
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setVehicleType("");
+                                  setIsVehicleClassDropdownOpen(false);
+                                }}
+                                className={`w-full text-left px-3.5 py-2 text-xs transition-colors cursor-pointer ${
+                                  vehicleType === ""
+                                    ? "bg-pink-50 text-[#E91E63] font-bold"
+                                    : "text-gray-700 hover:bg-gray-50 font-medium"
+                                }`}
+                              >
+                                Any Class – Show All
+                              </button>
+                              {classOptions.map((cls) => {
+                                const val = cls.toLowerCase();
+                                const isSelected =
+                                  vehicleType.toLowerCase() === val;
+                                return (
+                                  <button
+                                    key={cls}
+                                    type="button"
+                                    onClick={() => {
+                                      setVehicleType(val);
+                                      setIsVehicleClassDropdownOpen(false);
+                                    }}
+                                    className={`w-full text-left px-3.5 py-2 text-xs transition-colors cursor-pointer ${
+                                      isSelected
+                                        ? "bg-pink-50 text-[#E91E63] font-bold"
+                                        : "text-gray-700 hover:bg-gray-50 font-medium"
+                                    }`}
+                                  >
+                                    {cls}
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </>
+                      );
+                    })()
+                  ) : (
+                    <select
+                      value={vehicleType}
+                      onChange={(e) => setVehicleType(e.target.value)}
+                      className="text-xs font-medium text-gray-700 bg-transparent focus:outline-none py-0.5 cursor-pointer"
+                    >
+                      <option value="">Any Vehicle</option>
+                      {(dynamicVehicleTypes.length > 0
+                        ? dynamicVehicleTypes
+                        : ["Sedan", "4WD SUV", "HiAce", "Bus"]
+                      ).map((t) => (
+                        <option key={t} value={t.toLowerCase()}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  )}
                 </div>
               </div>
 

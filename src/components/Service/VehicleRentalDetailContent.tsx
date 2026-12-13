@@ -1989,7 +1989,7 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
 
                                 {/* 2b. Available Seats (Separate card for Regular Route) */}
                                 {serviceMode === "regular-route" && (() => {
-                                  const availableCount = regularStats?.availableSeatsForDate ?? vehicle.capacity ?? 0;
+                                  const availableCount = Number(regularStats?.availableSeatsForDate ?? vehicle.capacity ?? 0) || 0;
                                   const isSoldOut = availableCount <= 0;
                                   return (
                                     <div className="p-2 rounded-xl bg-gray-50/90 border border-gray-100 flex flex-col justify-between min-w-0 overflow-hidden">

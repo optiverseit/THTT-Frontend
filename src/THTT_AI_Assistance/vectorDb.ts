@@ -1,6 +1,6 @@
 import type { KnowledgeDocument, SearchHit, SourceType, VectorRecord } from "./types";
 
-const DB_NAME = "THTT_AI_VectorDB_v3";
+const DB_NAME = "THTT_AI_VectorDB_v4";
 const DB_VERSION = 1;
 const DOCS_STORE = "documents";
 const VECTORS_STORE = "vectors";

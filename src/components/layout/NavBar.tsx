@@ -1,4 +1,4 @@
-﻿import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import {
   MessageCircle,
@@ -17,7 +17,7 @@ import {
   Youtube,
   Linkedin,
 } from "lucide-react";
-import { TikTokIcon } from "./TopBar";
+import { TikTokIcon, WhatsAppIcon, WHATSAPP_TEAMS, buildWhatsAppLink } from "./TopBar";
 import { useAuth } from "../../context/AuthContext";
 
 interface NavBarProps {
@@ -155,6 +155,18 @@ const UserDropdown: React.FC<UserDropdownProps> = ({
 
 const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [mobileWhatsappOpen, setMobileWhatsappOpen] = useState(false);
+  const mobileWhatsappRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const handleOutside = (e: MouseEvent) => {
+      if (mobileWhatsappRef.current && !mobileWhatsappRef.current.contains(e.target as Node)) {
+        setMobileWhatsappOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", handleOutside);
+    return () => document.removeEventListener("mousedown", handleOutside);
+  }, []);
   // userDropdownOpen and dropdownRef removed — now owned by <UserDropdown>
   const location = useLocation();
   const navigate = useNavigate();
@@ -299,7 +311,75 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
           </div>
 
           {/* Mobile Action buttons & Hamburger toggle */}
-          <div className="md:hidden flex items-center gap-1.5">
+          <div ref={mobileWhatsappRef} className="md:hidden flex items-center gap-1.5 relative">
+            <button
+              type="button"
+              onClick={() => setMobileWhatsappOpen((prev) => !prev)}
+              aria-expanded={mobileWhatsappOpen}
+              aria-label="Open WhatsApp team selector"
+              className="bg-white/10 hover:bg-white/20 border border-emerald-400/40 text-white text-[10px] font-bold rounded-full px-2.5 py-1 flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
+            >
+              <WhatsAppIcon size={12} className="text-[#25D366]" />
+              <span>WhatsApp</span>
+              <ChevronDown
+                size={10}
+                className={`transition-transform duration-200 ${mobileWhatsappOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+
+            {mobileWhatsappOpen && (
+              <div className="absolute right-0 top-full mt-2 w-[270px] max-w-[calc(100vw-8.5rem)] bg-white text-gray-800 rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden">
+                <div className="px-3 py-2 border-b border-gray-100 bg-gradient-to-r from-emerald-50/70 via-green-50/30 to-white sticky top-0 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <WhatsAppIcon size={13} className="text-[#25D366] flex-shrink-0" />
+                    <p className="text-[9.5px] uppercase tracking-wider font-bold text-gray-500 truncate">
+                      Chat with our team
+                    </p>
+                  </div>
+                  <span className="text-[9px] font-semibold text-emerald-700 bg-emerald-100/70 border border-emerald-200/80 px-1.5 py-0.5 rounded-full flex-shrink-0">
+                    {WHATSAPP_TEAMS.length} Teams
+                  </span>
+                </div>
+                <div
+                  className="overflow-y-auto divide-y divide-gray-50"
+                  style={{ maxHeight: "228px" }}
+                >
+                  {WHATSAPP_TEAMS.map((team, index) => {
+                    const IconComp = team.icon;
+                    return (
+                      <a
+                        key={index}
+                        href={buildWhatsAppLink(team.phone, team.message)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="group flex items-center gap-2.5 px-3 py-2 hover:bg-emerald-50/40 transition-colors"
+                        onClick={() => setMobileWhatsappOpen(false)}
+                      >
+                        <div
+                          className="w-7 h-7 rounded-lg flex items-center justify-center flex-shrink-0 shadow-sm transition-transform group-hover:scale-105"
+                          style={{ backgroundColor: team.bgColor }}
+                        >
+                          <IconComp size={14} color={team.iconColor} strokeWidth={2.5} />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <p className="font-bold text-[10.5px] text-gray-800 truncate leading-tight group-hover:text-emerald-700 transition-colors">
+                            {team.label}
+                          </p>
+                          <p className="text-[9px] text-gray-500 truncate mt-0.5 select-all">
+                            {team.email}
+                          </p>
+                        </div>
+                        <div className="ml-auto flex items-center gap-1 bg-emerald-50 group-hover:bg-[#25D366] text-emerald-700 group-hover:text-white border border-emerald-200/80 group-hover:border-[#25D366] px-2 py-0.5 rounded-full text-[9px] font-bold transition-all flex-shrink-0 shadow-xs">
+                          <WhatsAppIcon size={9} className="text-[#25D366] group-hover:text-white transition-colors" />
+                          <span>Chat</span>
+                        </div>
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
             <button
               onClick={handleGetQuote}
               className="bg-gradient-to-r from-[#FF4FA3] to-[#8B2CFF] text-white text-[10px] font-bold rounded-full px-2.5 py-1 flex items-center gap-1 shadow-sm"
@@ -309,7 +389,10 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
             </button>
 
             <button
-              onClick={() => setMobileOpen(!mobileOpen)}
+              onClick={() => {
+                setMobileWhatsappOpen(false);
+                setMobileOpen(!mobileOpen);
+              }}
               aria-label="Toggle navigation menu"
               className="text-white p-1.5 rounded-lg hover:bg-white/10 transition-colors"
             >

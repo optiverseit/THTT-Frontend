@@ -155,6 +155,112 @@ interface TopBarProps {
 // Component
 // =============================================================================
 
+export const WHATSAPP_TEAMS = [
+  {
+    icon: Plane,
+    iconColor: "#ffffff",
+    bgColor: "#2563eb",
+    hoverBg: "#1d4ed8",
+    label: "Air Ticketing Team",
+    phone: "9779851420882",
+    email: "dev.triphimalayatt@gmail.com",
+    message: "Hi Air Ticketing Team, I need help with air ticket booking.",
+  },
+  {
+    icon: Map,
+    iconColor: "#ffffff",
+    bgColor: "#7c3aed",
+    hoverBg: "#6d28d9",
+    label: "Tours & Holidays Team",
+    phone: "9779851403761",
+    email: "pradip.triphimalayatt@gmail.com",
+    message: "Hi Tours & Holidays Team, I'd like to plan a tour/holiday package.",
+  },
+  {
+    icon: Mountain,
+    iconColor: "#ffffff",
+    bgColor: "#059669",
+    hoverBg: "#047857",
+    label: "Trekking & Adventure Team",
+    phone: "9779851403761",
+    email: "pradip.triphimalayatt@gmail.com",
+    message: "Hi Trekking & Adventure Team, I need help with trekking/adventure activities.",
+  },
+  {
+    icon: Hotel,
+    iconColor: "#ffffff",
+    bgColor: "#d97706",
+    hoverBg: "#b45309",
+    label: "Hotel Booking Team",
+    phone: "9779851403761",
+    email: "pradip.triphimalayatt@gmail.com",
+    message: "Hi Hotel Booking Team, I need help with hotel reservations.",
+  },
+  {
+    icon: FileText,
+    iconColor: "#ffffff",
+    bgColor: "#dc2626",
+    hoverBg: "#b91c1c",
+    label: "Visa & Documentation Team",
+    phone: "9779851420882",
+    email: "dev.triphimalayatt@gmail.com",
+    message: "Hi Visa & Documentation Team, I need help with visa application and documentation.",
+  },
+  {
+    icon: Bus,
+    iconColor: "#ffffff",
+    bgColor: "#0891b2",
+    hoverBg: "#0e7490",
+    label: "Regular Route Team",
+    phone: "9779851356882",
+    email: "samarpan.triphimalayatt@gmail.com",
+    message: "Hi Regular Route Team, I need help with regular route transport.",
+  },
+  {
+    icon: Car,
+    iconColor: "#ffffff",
+    bgColor: "#7c3aed",
+    hoverBg: "#6d28d9",
+    label: "Vehicle Rental Team",
+    phone: "9779851356882",
+    email: "samarpan.triphimalayatt@gmail.com",
+    message: "Hi Vehicle Rental Team, I need help with vehicle rental services.",
+  },
+  {
+    icon: Shield,
+    iconColor: "#ffffff",
+    bgColor: "#0284c7",
+    hoverBg: "#0369a1",
+    label: "Travel Insurance Team",
+    phone: "9779851403760",
+    email: "pradip.triphimalayatt@gmail.com",
+    message: "Hi Travel Insurance Team, I need help with travel insurance.",
+  },
+  {
+    icon: HelicopterIcon,
+    iconColor: "#ffffff",
+    bgColor: "#db2777",
+    hoverBg: "#be185d",
+    label: "Heli Services Team",
+    phone: "9779851420882",
+    email: "dev.triphimalayatt@gmail.com",
+    message: "Hi Heli Services Team, I need help with helicopter service booking.",
+  },
+  {
+    icon: BadgeDollarSign,
+    iconColor: "#ffffff",
+    bgColor: "#16a34a",
+    hoverBg: "#15803d",
+    label: "Accounts & Billing Team",
+    phone: "9779851403759",
+    email: "actriphimalaya@gmail.com",
+    message: "Hi Accounts & Billing Team, I need help with billing and payments.",
+  },
+];
+
+export const buildWhatsAppLink = (phone: string, message: string): string =>
+  `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+
 const TopBar: React.FC<TopBarProps> = () => {
 
   // ---------------------------------------------------------------------------
@@ -182,114 +288,7 @@ const TopBar: React.FC<TopBarProps> = () => {
   // WhatsApp Teams
   // ---------------------------------------------------------------------------
 
-  const whatsappTeams = useMemo(
-    () => [
-      {
-        icon: Plane,
-        iconColor: "#ffffff",
-        bgColor: "#2563eb",
-        hoverBg: "#1d4ed8",
-        label: "Air Ticketing Team",
-        phone: "9779851420882",
-        email: "dev.triphimalayatt@gmail.com",
-        message: "Hi Air Ticketing Team, I need help with air ticket booking.",
-      },
-      {
-        icon: Map,
-        iconColor: "#ffffff",
-        bgColor: "#7c3aed",
-        hoverBg: "#6d28d9",
-        label: "Tours & Holidays Team",
-        phone: "9779851403761",
-        email: "pradip.triphimalayatt@gmail.com",
-        message: "Hi Tours & Holidays Team, I'd like to plan a tour/holiday package.",
-      },
-      {
-        icon: Mountain,
-        iconColor: "#ffffff",
-        bgColor: "#059669",
-        hoverBg: "#047857",
-        label: "Trekking & Adventure Team",
-        phone: "9779851403761",
-        email: "pradip.triphimalayatt@gmail.com",
-        message: "Hi Trekking & Adventure Team, I need help with trekking/adventure activities.",
-      },
-      {
-        icon: Hotel,
-        iconColor: "#ffffff",
-        bgColor: "#d97706",
-        hoverBg: "#b45309",
-        label: "Hotel Booking Team",
-        phone: "9779851403761",
-        email: "pradip.triphimalayatt@gmail.com",
-        message: "Hi Hotel Booking Team, I need help with hotel reservations.",
-      },
-      {
-        icon: FileText,
-        iconColor: "#ffffff",
-        bgColor: "#dc2626",
-        hoverBg: "#b91c1c",
-        label: "Visa & Documentation Team",
-        phone: "9779851420882",
-        email: "dev.triphimalayatt@gmail.com",
-        message: "Hi Visa & Documentation Team, I need help with visa application and documentation.",
-      },
-      {
-        icon: Bus,
-        iconColor: "#ffffff",
-        bgColor: "#0891b2",
-        hoverBg: "#0e7490",
-        label: "Regular Route Team",
-        phone: "9779851356882",
-        email: "samarpan.triphimalayatt@gmail.com",
-        message: "Hi Regular Route Team, I need help with regular route transport.",
-      },
-      {
-        icon: Car,
-        iconColor: "#ffffff",
-        bgColor: "#7c3aed",
-        hoverBg: "#6d28d9",
-        label: "Vehicle Rental Team",
-        phone: "9779851356882",
-        email: "samarpan.triphimalayatt@gmail.com",
-        message: "Hi Vehicle Rental Team, I need help with vehicle rental services.",
-      },
-      {
-        icon: Shield,
-        iconColor: "#ffffff",
-        bgColor: "#0284c7",
-        hoverBg: "#0369a1",
-        label: "Travel Insurance Team",
-        phone: "9779851403760",
-        email: "pradip.triphimalayatt@gmail.com",
-        message: "Hi Travel Insurance Team, I need help with travel insurance.",
-      },
-      {
-        icon: HelicopterIcon,
-        iconColor: "#ffffff",
-        bgColor: "#db2777",
-        hoverBg: "#be185d",
-        label: "Heli Services Team",
-        phone: "9779851420882",
-        email: "dev.triphimalayatt@gmail.com",
-        message: "Hi Heli Services Team, I need help with helicopter service booking.",
-      },
-      {
-        icon: BadgeDollarSign,
-        iconColor: "#ffffff",
-        bgColor: "#16a34a",
-        hoverBg: "#15803d",
-        label: "Accounts & Billing Team",
-        phone: "9779851403759",
-        email: "actriphimalaya@gmail.com",
-        message: "Hi Accounts & Billing Team, I need help with billing and payments.",
-      },
-    ],
-    []
-  );
-
-  const buildWhatsAppLink = (phone: string, message: string): string =>
-    `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+  const whatsappTeams = useMemo(() => WHATSAPP_TEAMS, []);
 
   // ---------------------------------------------------------------------------
   // Outside-click listeners to close dropdowns

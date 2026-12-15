@@ -384,9 +384,11 @@ class WebsiteCrawler {
       const hasStaleVehicleCache = cachedVehicles.some(
         (doc) => doc.url?.startsWith("/vehicles/") || doc.metadata?.price === "On Request"
       );
-      // Skip immediate crawl if cache is fresh (< 2 min old) and vehicle docs are up to date
+      const hasSyncedPackages = vectorDb.getDocsByType("package").length > 0;
+      // Skip immediate crawl only if cache is fresh (< 1 hr old) AND actually contains synced backend packages
       const isCacheFresh =
         !hasStaleVehicleCache &&
+        hasSyncedPackages &&
         cached.count > 12 &&
         cached.lastSyncAt &&
         Date.now() - cached.lastSyncAt < VISIBILITY_SYNC_COOLDOWN_MS;

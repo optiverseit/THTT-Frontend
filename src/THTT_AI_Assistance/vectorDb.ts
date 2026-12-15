@@ -366,8 +366,10 @@ class WebsiteVectorDatabase {
       await this.persistChanges(Array.from(changedIds), deletedIds);
     }
 
-    this.lastSyncAt = Date.now();
-    await this.persistMeta("lastSyncAt", this.lastSyncAt);
+    if (succeededSourceTypes.size > 0) {
+      this.lastSyncAt = Date.now();
+      await this.persistMeta("lastSyncAt", this.lastSyncAt);
+    }
 
     return { added, updated, deleted, unchanged };
   }

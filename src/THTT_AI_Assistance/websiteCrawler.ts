@@ -332,7 +332,7 @@ const extractVehicleCrawlerInfo = (v: any) => {
 
 class WebsiteCrawler {
   // Paused by user request: set to true when background API crawling should run automatically.
-  private readonly autoCrawlEnabled = false;
+  private readonly autoCrawlEnabled = true;
   private isSyncing = false;
   private activeSyncPromise: Promise<SyncStatus> | null = null;
   private activePhase1Promise: Promise<void> | null = null;

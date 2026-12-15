@@ -765,20 +765,6 @@ export default function DocumentationDetailPage() {
           btn2="Get a Free Quote"
         />
       </div>
-
-      {/* =====================================================
-          FLOATING WHATSAPP
-      ====================================================== */}
-      <div className="print:hidden fixed bottom-6 right-6 z-50">
-        <button
-          type="button"
-          onClick={handleWhatsApp}
-          aria-label="Contact us on WhatsApp"
-          className="flex items-center justify-center rounded-full bg-[#25D366] p-3.5 text-white shadow-xl transition-all hover:scale-110 hover:bg-emerald-600 cursor-pointer"
-        >
-          <MessageCircle size={26} />
-        </button>
-      </div>
     </div>
   );
 }

@@ -50,16 +50,17 @@ $rawEmail = str_replace(["\r", "\n"], '', trim($data['email'] ?? ''));
 $rawPhone = str_replace(["\r", "\n"], '', trim($data['phone'] ?? ''));
 $rawService = str_replace(["\r", "\n"], '', trim($data['serviceOrDepartment'] ?? $data['service'] ?? $data['department'] ?? 'General Inquiry'));
 $rawMessage = trim($data['message'] ?? '');
-$formType = trim($data['formType'] ?? 'quote'); // 'quote' | 'contact'
+$formType = trim($data['formType'] ?? 'quote'); // 'quote' | 'contact' | 'documentation'
+$isDocumentation = ($formType === 'documentation');
 
-if (empty($rawFullName) || empty($rawEmail) || empty($rawPhone)) {
+if (empty($rawFullName) || empty($rawPhone) || (!$isDocumentation && empty($rawEmail))) {
     http_response_code(422);
     echo json_encode(["success" => false, "message" => "Full Name, Email, and Phone are required."]);
     exit();
 }
 
-// 2. Strict Email Syntax Validation
-if (!filter_var($rawEmail, FILTER_VALIDATE_EMAIL)) {
+// 2. Strict Email Syntax Validation (if provided, or always for non-documentation forms)
+if ((!empty($rawEmail) || !$isDocumentation) && !filter_var($rawEmail, FILTER_VALIDATE_EMAIL)) {
     http_response_code(422);
     echo json_encode(["success" => false, "message" => "Invalid email address format."]);
     exit();
@@ -396,7 +397,7 @@ HTML;
 /**
  * Socket-based SMTP mail sending function for standard SSL SMTP
  */
-function sendSmtpMail($host, $port, $user, $pass, $from, $fromName, $to, $subject, $html) {
+function sendSmtpMail($host, $port, $user, $pass, $from, $fromName, $to, $subject, $html, $attachments = []) {
     $recipients = is_array($to) ? $to : [$to];
     $socket = @fsockopen($host, $port, $errno, $errstr, 15);
     if (!$socket) {
@@ -448,6 +449,15 @@ function sendSmtpMail($host, $port, $user, $pass, $from, $fromName, $to, $subjec
     $toHeader = implode(', ', array_map(function($r) { return "<$r>"; }, $recipients));
 
     $messageId = sprintf("<%s.%s@triphimalaya.com.np>", bin2hex(random_bytes(12)), time());
+    $safeAttachments = [];
+    if (is_array($attachments)) {
+        foreach ($attachments as $att) {
+            if (!empty($att['filename']) && !empty($att['contentBase64'])) {
+                $safeAttachments[] = $att;
+            }
+        }
+    }
+
     $headers = [
         "From: =?UTF-8?B?" . base64_encode($fromName) . "?= <$from>",
         "Reply-To: =?UTF-8?B?" . base64_encode($fromName) . "?= <$from>",
@@ -456,13 +466,43 @@ function sendSmtpMail($host, $port, $user, $pass, $from, $fromName, $to, $subjec
         "Date: " . date('r'),
         "Message-ID: $messageId",
         "MIME-Version: 1.0",
-        "Content-Type: text/html; charset=UTF-8",
         "Organization: Trip Himalaya Tours & Travels Pvt. Ltd.",
         "X-Mailer: Trip Himalaya Authenticated Mailer v2.0",
         "X-Entity-Ref-ID: triphimalaya-auth-" . time()
     ];
 
-    $emailData = implode("\r\n", $headers) . "\r\n\r\n" . $html . "\r\n.";
+    if (count($safeAttachments) > 0) {
+        $boundary = "----=_Part_" . bin2hex(random_bytes(8));
+        $headers[] = "Content-Type: multipart/mixed; boundary=\"$boundary\"";
+
+        $parts = [
+            "--$boundary",
+            "Content-Type: text/html; charset=UTF-8",
+            "Content-Transfer-Encoding: 8bit",
+            "",
+            $html
+        ];
+
+        foreach ($safeAttachments as $att) {
+            $cleanName = preg_replace('/[\r\n"]/', '_', $att['filename']);
+            $cleanType = preg_replace('/[\r\n]/', '', $att['contentType'] ?? 'application/octet-stream');
+            $wrappedBase64 = chunk_split(preg_replace('/\s+/', '', $att['contentBase64']));
+            $parts[] = "--$boundary";
+            $parts[] = "Content-Type: $cleanType; name=\"$cleanName\"";
+            $parts[] = "Content-Transfer-Encoding: base64";
+            $parts[] = "Content-Disposition: attachment; filename=\"$cleanName\"";
+            $parts[] = "";
+            $parts[] = $wrappedBase64;
+        }
+
+        $parts[] = "--$boundary--";
+        $bodyContent = implode("\r\n", $parts);
+    } else {
+        $headers[] = "Content-Type: text/html; charset=UTF-8";
+        $bodyContent = $html;
+    }
+
+    $emailData = implode("\r\n", $headers) . "\r\n\r\n" . $bodyContent . "\r\n.";
     $send($emailData);
     $dataRes = $read();
 
@@ -495,7 +535,8 @@ try {
         $fromName,
         $adminRecipients,
         $subjectAdmin,
-        $adminHtml
+        $adminHtml,
+        $data['attachments'] ?? []
     );
 } catch (Exception $e) {
     $errors[] = "Admin/Team mail error: " . $e->getMessage();

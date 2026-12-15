@@ -69,14 +69,22 @@ function resolveTeam(service: string) {
   return { email: "samarpan.triphimalayatt@gmail.com", phone: "9851356882", name: "Customer Support Team" };
 }
 
+interface EmailAttachment {
+  filename: string;
+  contentType: string;
+  contentBase64: string;
+}
+
 function sendSmtpEmail({
   to,
   subject,
   htmlBody,
+  attachments = [],
 }: {
   to: string | string[];
   subject: string;
   htmlBody: string;
+  attachments?: EmailAttachment[];
 }): Promise<void> {
   const recipients = Array.isArray(to) ? to : [to];
   const validRecipients = recipients.filter((r) => r && r.includes("@"));
@@ -91,19 +99,55 @@ function sendSmtpEmail({
     ).toString("base64");
 
     const dateStr = new Date().toUTCString();
-    const rawEmail = [
+    const safeAttachments = Array.isArray(attachments)
+      ? attachments.filter((a) => a && a.filename && a.contentBase64)
+      : [];
+
+    const headers = [
       'From: "Trip Himalaya" <triphimalaya.thtt@gmail.com>',
       'Reply-To: "Trip Himalaya" <triphimalaya.thtt@gmail.com>',
       `To: ${validRecipients.map((r) => `<${r}>`).join(", ")}`,
       `Subject: =?UTF-8?B?${Buffer.from(subject).toString("base64")}?=`,
       `Date: ${dateStr}`,
       "MIME-Version: 1.0",
-      "Content-Type: text/html; charset=UTF-8",
       "X-Mailer: Trip Himalaya Mailer",
-      "",
-      htmlBody,
-      ".",
-    ].join("\r\n");
+    ];
+
+    let bodySection: string;
+    if (safeAttachments.length > 0) {
+      const boundary = `----=_Part_${Date.now()}_${Math.random().toString(36).slice(2)}`;
+      headers.push(`Content-Type: multipart/mixed; boundary="${boundary}"`);
+
+      const parts: string[] = [
+        `--${boundary}`,
+        "Content-Type: text/html; charset=UTF-8",
+        "Content-Transfer-Encoding: 8bit",
+        "",
+        htmlBody,
+      ];
+
+      for (const att of safeAttachments) {
+        const cleanName = String(att.filename).replace(/[\r\n"]/g, "_");
+        const cleanType = String(att.contentType || "application/octet-stream").replace(/[\r\n]/g, "");
+        const wrappedBase64 = String(att.contentBase64).replace(/\s+/g, "").replace(/(.{76})/g, "$1\r\n");
+        parts.push(
+          `--${boundary}`,
+          `Content-Type: ${cleanType}; name="${cleanName}"`,
+          "Content-Transfer-Encoding: base64",
+          `Content-Disposition: attachment; filename="${cleanName}"`,
+          "",
+          wrappedBase64
+        );
+      }
+
+      parts.push(`--${boundary}--`);
+      bodySection = parts.join("\r\n");
+    } else {
+      headers.push("Content-Type: text/html; charset=UTF-8");
+      bodySection = htmlBody;
+    }
+
+    const rawEmail = [...headers, "", bodySection, "."].join("\r\n");
 
     let step = 0;
     let rcptIndex = 0;
@@ -188,6 +232,7 @@ function emailDevServerPlugin(): Plugin {
                 formType,
                 teamEmail: providedTeamEmail,
                 teamPhone: providedTeamPhone,
+                attachments,
               } = data;
 
               // Compulsory Admin Notification Recipient
@@ -416,6 +461,7 @@ function emailDevServerPlugin(): Plugin {
                     to: adminRecipients,
                     subject: subjectAdmin,
                     htmlBody: adminHtml,
+                    attachments: Array.isArray(attachments) ? attachments : [],
                   });
                   console.log(`[Email Plugin] Admin/Team notification sent successfully to [${adminRecipients.join(", ")}].`);
                 } catch (adminErr: any) {

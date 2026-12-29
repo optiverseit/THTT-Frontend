@@ -21,11 +21,11 @@ const Header: React.FC = () => {
             title="Trip Himalaya - Go to Home"
             aria-label="Trip Himalaya Home"
             className="
-              absolute left-0 top-[30px] sm:top-[32px] z-[150] bg-white flex items-end justify-center cursor-pointer group
+              absolute left-0 top-[34px] sm:top-[36px] z-[150] bg-white flex items-end justify-center cursor-pointer group
               w-[106px] h-[62px] rounded-r-[28px]
-              sm:w-[145px] sm:h-[84px] sm:rounded-r-[38px]
-              md:w-[155px] md:h-[86px] md:rounded-r-[39px]
-              lg:w-[165px] lg:h-[88px] lg:rounded-r-[40px]
+              sm:w-[160px] sm:h-[92px] sm:rounded-r-[42px]
+              md:w-[170px] md:h-[95px] md:rounded-r-[44px]
+              lg:w-[182px] lg:h-[98px] lg:rounded-r-[46px]
               pl-1 pr-3 pb-1.5
               sm:pl-2 sm:pr-4.5 sm:pb-2
               md:pl-2.5 md:pr-5 md:pb-2.5
@@ -40,7 +40,7 @@ const Header: React.FC = () => {
               src={Logo}
               alt="Trip Himalaya Tours & Travels Pvt. Ltd."
               className="
-                h-[70px] sm:h-[97px] md:h-[105px] lg:h-[112px]
+                h-[70px] sm:h-[106px] md:h-[115px] lg:h-[122px]
                 translate-y-[2px] sm:translate-y-[4px] md:translate-y-[5px] lg:translate-y-[5px]
                 w-auto object-contain shrink-0 max-w-none
                 group-hover:scale-[1.03] transition-transform duration-200
@@ -55,7 +55,7 @@ const Header: React.FC = () => {
           <NavBar onOpenInquiry={() => setQuoteOpen(true)} />
 
           {/* -- TIER 3: SERVICES STRIP -- */}
-          <div className="absolute left-0 top-[96px] sm:top-full w-full bg-transparent pt-0 sm:pt-1 pointer-events-auto z-10">
+          <div className="absolute left-0 top-[98px] sm:top-full w-full bg-transparent pt-0 sm:pt-1.5 pointer-events-auto z-10">
             <ServicesStrip />
           </div>
 

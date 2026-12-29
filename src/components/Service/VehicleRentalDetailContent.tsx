@@ -319,8 +319,8 @@ const VehicleImageSlider: React.FC<VehicleImageSliderProps> = ({
         {fuelType && (
           <span
             className={`inline-flex items-center gap-1 text-[10px] font-bold px-2.5 py-1 rounded-full shadow-sm backdrop-blur-xs ${fuelType.toLowerCase() === "electric"
-                ? "bg-emerald-600 text-white"
-                : "bg-white/95 text-amber-800"
+              ? "bg-emerald-600 text-white"
+              : "bg-white/95 text-amber-800"
               }`}
           >
             {fuelType.toLowerCase() === "electric" ? (
@@ -371,8 +371,8 @@ const VehicleImageSlider: React.FC<VehicleImageSliderProps> = ({
                   setCurrentIndex(i);
                 }}
                 className={`transition-all rounded-full ${i === currentIndex
-                    ? "w-4 h-1.5 bg-[#FF4FA3]"
-                    : "w-1.5 h-1.5 bg-white/70 hover:bg-white"
+                  ? "w-4 h-1.5 bg-[#FF4FA3]"
+                  : "w-1.5 h-1.5 bg-white/70 hover:bg-white"
                   }`}
               />
             ))}
@@ -496,15 +496,15 @@ const enrichVehicleWithDefaults = (
   // 3. Date: from to To (prefer rental / route dates)
   const availableFrom = normalizeDateStr(
     primaryRental?.available_from ||
-      primaryRoute?.available_from ||
-      v.available_from ||
-      (v as any).availableFrom
+    primaryRoute?.available_from ||
+    v.available_from ||
+    (v as any).availableFrom
   );
   const availableTo = normalizeDateStr(
     primaryRental?.available_to ||
-      primaryRoute?.available_to ||
-      v.available_to ||
-      (v as any).availableTo
+    primaryRoute?.available_to ||
+    v.available_to ||
+    (v as any).availableTo
   );
 
   // 4. One way or Round Trip, Private
@@ -537,8 +537,8 @@ const enrichVehicleWithDefaults = (
     rawAvailableSeats !== undefined && rawAvailableSeats !== null && rawAvailableSeats !== ""
       ? rawAvailableSeats
       : serviceMode === "regular-route"
-      ? capacityNum
-      : null;
+        ? capacityNum
+        : null;
 
   // 6. Bags per person & Luggage Weight (Max)
   const rawBags = v.bags_per_person ?? (v as any).bagsPerPerson;
@@ -583,11 +583,11 @@ const enrichVehicleWithDefaults = (
   const facilities: string[] = Array.isArray(rawFacilities)
     ? rawFacilities.map((f) => String(f || "").trim()).filter(Boolean)
     : typeof rawFacilities === "string"
-    ? rawFacilities
+      ? rawFacilities
         .split(",")
         .map((f) => f.trim())
         .filter(Boolean)
-    : [];
+      : [];
 
   // 9. Sliding Images gallery
   let images: string[] = [];
@@ -655,7 +655,7 @@ const enrichVehicleWithDefaults = (
       if (Array.isArray(parsed) && parsed.length > 0) {
         rawRoutesList = parsed;
       }
-    } catch (_) {}
+    } catch (_) { }
   }
 
   const parseRouteItem = (item: any): VehicleRoute | null => {
@@ -764,13 +764,13 @@ const enrichVehicleWithDefaults = (
     normalizedRoutes.length > 0
       ? normalizedRoutes
       : allFromLocations.length > 0 && allToLocations.length > 0
-      ? [
+        ? [
           {
             from: allFromLocations[0],
             to: allToLocations[0],
           },
         ]
-      : [];
+        : [];
 
   return {
     ...v,
@@ -1167,19 +1167,25 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
     return basePrice;
   };
 
+  const getCardKey = (vehicle: { id: string | number; cardKey?: string }) =>
+    vehicle.cardKey ?? String(vehicle.id);
+
   // State to track user's selected route per vehicle card
   const [selectedRoutes, setSelectedRoutes] = useState<Record<string | number, VehicleRoute>>({});
 
-  const handleSelectRoute = (vehicleId: string | number, route: VehicleRoute) => {
+  const handleSelectRoute = (cardKey: string | number, route: VehicleRoute) => {
     setSelectedRoutes((prev) => ({
       ...prev,
-      [vehicleId]: route,
+      [cardKey]: route,
     }));
   };
 
-  const getActiveRoute = (vehicle: ReturnType<typeof enrichVehicleWithDefaults>): VehicleRoute => {
-    if (selectedRoutes[vehicle.id]) {
-      return selectedRoutes[vehicle.id];
+  const getActiveRoute = (
+    vehicle: ReturnType<typeof enrichVehicleWithDefaults> & { cardKey?: string }
+  ): VehicleRoute => {
+    const key = getCardKey(vehicle);
+    if (selectedRoutes[key]) {
+      return selectedRoutes[key];
     }
     // Auto-select route matching user's filter search if present
     if (filter?.fromLocation || filter?.toLocation) {
@@ -1200,9 +1206,36 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
     );
   };
 
-  const enrichedVehicles = vehicles.map((v, idx) =>
-    enrichVehicleWithDefaults(v, idx, serviceMode)
-  );
+  const enrichedVehicles = vehicles.flatMap((v, idx) => {
+    const base = enrichVehicleWithDefaults(v, idx, serviceMode);
+    if (serviceMode === "regular-route" || !base.routes || base.routes.length === 0) {
+      return [{ ...base, cardKey: `${base.id}__${base.tripType || "default"}` }];
+    }
+
+    const groupedByTripType = new Map<string, VehicleRoute[]>();
+    base.routes.forEach((rt) => {
+      const normalizedTrip = normalizeTripTypeLabel(rt.tripType || base.tripType);
+      const list = groupedByTripType.get(normalizedTrip) || [];
+      list.push({ ...rt, tripType: normalizedTrip });
+      groupedByTripType.set(normalizedTrip, list);
+    });
+
+    return Array.from(groupedByTripType.entries()).map(([tripTypeLabel, groupRoutes]) => {
+      const firstRoute = groupRoutes[0];
+      return {
+        ...base,
+        cardKey: `${base.id}__${tripTypeLabel}`,
+        tripType: tripTypeLabel,
+        routes: groupRoutes,
+        fromLocation: firstRoute?.from || base.fromLocation,
+        destination: firstRoute?.to || base.destination,
+        price:
+          Number(firstRoute?.price || 0) > 0
+            ? String(firstRoute.price)
+            : base.price,
+      };
+    });
+  });
 
   // Compute unique vehicle types with frequency count (sorted highest count first)
   const vehicleTypeStats = (() => {
@@ -1229,8 +1262,82 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
     ...vehicleTypeStats.slice(0, 4).map((t) => ({ id: t.key, label: t.label })),
   ];
 
-  // Unique vehicle types for sidebar KEYWORDS (empty if none available)
-  const vehicleKeywords = vehicleTypeStats.map((t) => t.label);
+  // Unique vehicle names for sidebar KEYWORDS (max 8), scoped to active trip type & location filters
+  const vehicleKeywords = (() => {
+    const seen = new Set<string>();
+    const names: string[] = [];
+    const searchFrom = filter?.fromLocation?.trim().toLowerCase() || "";
+    const searchTo = filter?.toLocation?.trim().toLowerCase() || "";
+    const heroTrip =
+      serviceMode !== "regular-route" && filter?.tripType
+        ? String(filter.tripType).toLowerCase().replace(/[-_\s]/g, "")
+        : "";
+    const sidebarTrip = selectedTripType
+      ? selectedTripType.toLowerCase().replace(/[-_\s]/g, "")
+      : "";
+
+    for (const v of enrichedVehicles) {
+      const cardTrip = String(v.tripType || (v as any).trip_type || "")
+        .toLowerCase()
+        .replace(/[-_\s]/g, "");
+
+      if (heroTrip) {
+        if (heroTrip.includes("round") && !cardTrip.includes("round")) continue;
+        if (heroTrip.includes("private") && !cardTrip.includes("private")) continue;
+        if (heroTrip.includes("one") && !cardTrip.includes("one")) continue;
+      }
+
+      if (sidebarTrip) {
+        if (sidebarTrip.includes("round") && !cardTrip.includes("round")) continue;
+        if (sidebarTrip.includes("private") && !cardTrip.includes("private")) continue;
+        if (sidebarTrip.includes("one") && !cardTrip.includes("one")) continue;
+      }
+
+      if (searchFrom || searchTo) {
+        const vehicleRoutes: VehicleRoute[] =
+          Array.isArray(v.routes) && v.routes.length > 0
+            ? v.routes
+            : v.fromLocation && v.destination
+              ? [{ from: String(v.fromLocation), to: String(v.destination) }]
+              : [];
+        const hasMatchingRoute = vehicleRoutes.some((r) => {
+          if (!r) return false;
+          const rFrom = String(
+            r.from ??
+            (r as any).from_location ??
+            (r as any).fromLocation ??
+            (r as any).origin ??
+            ""
+          )
+            .trim()
+            .toLowerCase();
+          const rTo = String(
+            r.to ??
+            (r as any).to_location ??
+            (r as any).toLocation ??
+            (r as any).destination ??
+            ""
+          )
+            .trim()
+            .toLowerCase();
+          const matchesFrom = !searchFrom || (rFrom.length > 0 && rFrom.includes(searchFrom));
+          const matchesTo = !searchTo || (rTo.length > 0 && rTo.includes(searchTo));
+          return matchesFrom && matchesTo;
+        });
+        if (!hasMatchingRoute) continue;
+      }
+
+      const vName = String(v.name || v.title || "").trim();
+      if (!vName) continue;
+      const key = vName.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        names.push(vName);
+        if (names.length >= 8) break;
+      }
+    }
+    return names;
+  })();
 
   // Dynamic vehicle classes from API (fallback to Economic, Comfort, Luxury if none in API)
   const dynamicVehicleClassOptions = (() => {
@@ -1259,18 +1366,16 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
       // (a) Trip Type filter (One Way, Round Trip, Private) — applied to Vehicle Rental (regular routes support both One Way & Round Trip)
       if (filter.tripType && serviceMode !== "regular-route") {
         const selTrip = String(filter.tripType).toLowerCase().replace(/[-_\s]/g, "");
-        const routeTrips = (v.routes || [])
-          .map((r) => String(r.tripType || "").toLowerCase().replace(/[-_\s]/g, ""))
-          .filter(Boolean);
-        const vTrip = String(v.tripType || (v as any).trip_type || "").toLowerCase().replace(/[-_\s]/g, "");
-        const allTrips = routeTrips.length > 0 ? routeTrips : [vTrip];
+        const cardTrip = String(v.tripType || (v as any).trip_type || "")
+          .toLowerCase()
+          .replace(/[-_\s]/g, "");
 
         if (selTrip.includes("round")) {
-          if (!allTrips.some((t) => t.includes("round"))) return false;
+          if (!cardTrip.includes("round")) return false;
         } else if (selTrip.includes("private")) {
-          if (!allTrips.some((t) => t.includes("private"))) return false;
+          if (!cardTrip.includes("private")) return false;
         } else if (selTrip.includes("one")) {
-          if (!allTrips.some((t) => t.includes("one"))) return false;
+          if (!cardTrip.includes("one")) return false;
         }
       }
 
@@ -1282,32 +1387,32 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
         Array.isArray(v.routes) && v.routes.length > 0
           ? v.routes
           : v.fromLocation && v.destination
-          ? [{ from: String(v.fromLocation), to: String(v.destination) }]
-          : [];
+            ? [{ from: String(v.fromLocation), to: String(v.destination) }]
+            : [];
 
       const matchingRoutes = (searchFrom || searchTo)
         ? vehicleRoutes.filter((r) => {
-            if (!r) return false;
-            const rFrom = String(
-              r.from ??
-              (r as any).from_location ??
-              (r as any).fromLocation ??
-              (r as any).origin ??
-              ""
-            ).trim().toLowerCase();
+          if (!r) return false;
+          const rFrom = String(
+            r.from ??
+            (r as any).from_location ??
+            (r as any).fromLocation ??
+            (r as any).origin ??
+            ""
+          ).trim().toLowerCase();
 
-            const rTo = String(
-              r.to ??
-              (r as any).to_location ??
-              (r as any).toLocation ??
-              (r as any).destination ??
-              ""
-            ).trim().toLowerCase();
+          const rTo = String(
+            r.to ??
+            (r as any).to_location ??
+            (r as any).toLocation ??
+            (r as any).destination ??
+            ""
+          ).trim().toLowerCase();
 
-            const matchesFrom = !searchFrom || (rFrom.length > 0 && rFrom.includes(searchFrom));
-            const matchesTo = !searchTo || (rTo.length > 0 && rTo.includes(searchTo));
-            return matchesFrom && matchesTo;
-          })
+          const matchesFrom = !searchFrom || (rFrom.length > 0 && rFrom.includes(searchFrom));
+          const matchesTo = !searchTo || (rTo.length > 0 && rTo.includes(searchTo));
+          return matchesFrom && matchesTo;
+        })
         : vehicleRoutes;
 
       if ((searchFrom || searchTo) && matchingRoutes.length === 0) {
@@ -1437,59 +1542,41 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
     const matchesRating =
       selectedRating === 0 || rating === selectedRating;
 
-    // 4. Keyword filter (strictly matches vehicle type from API)
+    // 4. Keyword filter (matches vehicle name from sidebar KEYWORDS)
     const matchesKeywords =
       selectedKeywords.length === 0
         ? true
         : selectedKeywords.some((keyword) => {
-            const kw = keyword.toLowerCase();
-            const vType = String(v.vehicle_type || v.vehicleType || "").trim().toLowerCase();
-            return vType === kw;
-          });
+          const kw = keyword.trim().toLowerCase();
+          const vName = String(v.name || v.title || "").trim().toLowerCase();
+          return vName === kw;
+        });
 
     // 4b. Vehicle Class filter (for Vehicle Rental)
     const matchesVehicleClass =
       serviceMode !== "vehicle-rental" || selectedVehicleClasses.length === 0
         ? true
         : selectedVehicleClasses.some((cls) => {
-            const clsLower = cls.toLowerCase();
-            const vClass = String(
-              (v as any).vehicle_class || (v as any).vehicleClass || (v as any).class || ""
-            ).toLowerCase();
-            const desc = (v.description || "").toLowerCase();
-            const name = (v.name || v.title || "").toLowerCase();
-            return vClass
-              ? vClass.includes(clsLower)
-              : desc.includes(clsLower) || name.includes(clsLower);
-          });
+          const clsLower = cls.toLowerCase();
+          const vClass = String(
+            (v as any).vehicle_class || (v as any).vehicleClass || (v as any).class || ""
+          ).toLowerCase();
+          const desc = (v.description || "").toLowerCase();
+          const name = (v.name || v.title || "").toLowerCase();
+          return vClass
+            ? vClass.includes(clsLower)
+            : desc.includes(clsLower) || name.includes(clsLower);
+        });
 
     // 5. Sidebar Trip Type filter
     if (selectedTripType) {
-      const tripStr = (v.tripType || "").toLowerCase();
-      const nameStr2 = (v.name || v.title || "").toLowerCase();
-      const descStr2 = (v.description || "").toLowerCase();
+      const tripStr = (v.tripType || "").toLowerCase().replace(/[-_\s]/g, "");
       if (selectedTripType === "one-way") {
-        const matches =
-          tripStr.includes("one") ||
-          tripStr.includes("oneway") ||
-          tripStr.includes("one-way") ||
-          nameStr2.includes("one way") ||
-          descStr2.includes("one way");
-        if (!matches) return false;
+        if (!tripStr.includes("one")) return false;
       } else if (selectedTripType === "round-trip") {
-        const matches =
-          tripStr.includes("round") ||
-          tripStr.includes("roundtrip") ||
-          tripStr.includes("round-trip") ||
-          nameStr2.includes("round") ||
-          descStr2.includes("round trip");
-        if (!matches) return false;
+        if (!tripStr.includes("round")) return false;
       } else if (selectedTripType === "private") {
-        const matches =
-          tripStr.includes("private") ||
-          nameStr2.includes("private") ||
-          descStr2.includes("private");
-        if (!matches) return false;
+        if (!tripStr.includes("private")) return false;
       }
     }
 
@@ -1652,9 +1739,19 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
       nprPerOneINR
     );
 
+    const activeFilterTrip = (filter?.tripType || selectedTripType || "").toLowerCase();
+    const isRoundTripInquiry =
+      (serviceMode === "regular-route" &&
+        (activeFilterTrip.includes("round") || activeFilterTrip.includes("two"))) ||
+      (serviceMode !== "regular-route" &&
+        ((activeRoute.tripType || vehicle.tripType || "").toLowerCase().includes("round") ||
+          (activeRoute.tripType || vehicle.tripType || "").toLowerCase().includes("two")));
+
     const routePart =
       activeRoute.from && activeRoute.to
-        ? ` Selected Route: ${activeRoute.from} to ${activeRoute.to}.`
+        ? isRoundTripInquiry
+          ? ` Selected Route: ${activeRoute.from} → ${activeRoute.to} → ${activeRoute.from}.`
+          : ` Selected Route: ${activeRoute.from} to ${activeRoute.to}.`
         : "";
     const msg = encodeURIComponent(
       `Hello Trip Himalaya! I am inquiring about vehicle rental for "${vehicle.name}" (${vehicle.vehicleType} - ${vehicle.fuelType}).${routePart} Rate: ${priceFormatted}/day. Please share availability.`
@@ -1710,11 +1807,10 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
               onClick={() => scrollPills("left")}
               disabled={!canScrollLeft}
               aria-label="Scroll vehicle categories left"
-              className={`flex-shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white border border-gray-200/80 shadow-2xs flex items-center justify-center transition-all cursor-pointer z-10 ${
-                canScrollLeft
-                  ? "text-gray-700 hover:text-[#E11D48] hover:bg-pink-50 hover:border-pink-200 active:scale-95"
-                  : "text-gray-300 opacity-40 cursor-not-allowed"
-              }`}
+              className={`flex-shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white border border-gray-200/80 shadow-2xs flex items-center justify-center transition-all cursor-pointer z-10 ${canScrollLeft
+                ? "text-gray-700 hover:text-[#E11D48] hover:bg-pink-50 hover:border-pink-200 active:scale-95"
+                : "text-gray-300 opacity-40 cursor-not-allowed"
+                }`}
             >
               <ChevronLeft size={16} />
             </button>
@@ -1733,8 +1829,8 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                   key={tab.id}
                   onClick={() => setActiveTab(tab.id)}
                   className={`flex-shrink-0 px-4 py-2 rounded-full text-xs font-bold transition-all cursor-pointer whitespace-nowrap ${activeTab === tab.id
-                      ? "bg-[#2D1347] text-white shadow-md"
-                      : "bg-gray-100 text-gray-700 hover:bg-gray-200"
+                    ? "bg-[#2D1347] text-white shadow-md"
+                    : "bg-gray-100 text-gray-700 hover:bg-gray-200"
                     }`}
                 >
                   {tab.label}
@@ -1748,11 +1844,10 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
               onClick={() => scrollPills("right")}
               disabled={!canScrollRight}
               aria-label="Scroll vehicle categories right"
-              className={`flex-shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white border border-gray-200/80 shadow-2xs flex items-center justify-center transition-all cursor-pointer z-10 ${
-                canScrollRight
-                  ? "text-gray-700 hover:text-[#E11D48] hover:bg-pink-50 hover:border-pink-200 active:scale-95"
-                  : "text-gray-300 opacity-40 cursor-not-allowed"
-              }`}
+              className={`flex-shrink-0 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-white border border-gray-200/80 shadow-2xs flex items-center justify-center transition-all cursor-pointer z-10 ${canScrollRight
+                ? "text-gray-700 hover:text-[#E11D48] hover:bg-pink-50 hover:border-pink-200 active:scale-95"
+                : "text-gray-300 opacity-40 cursor-not-allowed"
+                }`}
             >
               <ChevronRight size={16} />
             </button>
@@ -1857,7 +1952,7 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
 
                 return (
                   <div
-                    key={vehicle.id}
+                    key={getCardKey(vehicle)}
                     className="flex flex-col lg:flex-row bg-white rounded-3xl shadow-sm hover:shadow-lg border border-gray-100 transition-all duration-300 overflow-hidden group"
                   >
                     {/* LEFT: SLIDING IMAGE BOX */}
@@ -2089,17 +2184,26 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                             {/* Routes inside middle details column */}
                             {vehicle.routes && vehicle.routes.length > 0 && (
                               <div className="mt-2.5">
-                                <div className={`grid gap-2 ${
-                                  vehicle.routes.length === 1
-                                    ? "grid-cols-1"
-                                    : vehicle.routes.length === 2
+                                <div className={`grid gap-2 ${vehicle.routes.length === 1
+                                  ? "grid-cols-1"
+                                  : vehicle.routes.length === 2
                                     ? "grid-cols-1 sm:grid-cols-2"
                                     : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-3"
-                                }`}>
+                                  }`}>
                                   {vehicle.routes.map((rt, idx) => {
                                     const isSelected =
                                       activeRoute.from.toLowerCase() === rt.from.toLowerCase() &&
                                       activeRoute.to.toLowerCase() === rt.to.toLowerCase();
+                                    const activeFilterTrip = (filter?.tripType || selectedTripType || "").toLowerCase();
+                                    const tripNorm = (rt.tripType || vehicle.tripType || "").toLowerCase();
+                                    const isRoundTrip =
+                                      (serviceMode === "regular-route" &&
+                                        (activeFilterTrip.includes("round") || activeFilterTrip.includes("two"))) ||
+                                      (serviceMode !== "regular-route" &&
+                                        (tripNorm.includes("round") || tripNorm.includes("two")));
+                                    const routeTitleText = isRoundTrip
+                                      ? `${rt.from} → ${rt.to} → ${rt.from}`
+                                      : `${rt.from} → ${rt.to}`;
 
                                     return (
                                       <button
@@ -2107,18 +2211,26 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                                         type="button"
                                         onClick={(e) => {
                                           e.stopPropagation();
-                                          handleSelectRoute(vehicle.id, rt);
+                                          handleSelectRoute(getCardKey(vehicle), rt);
                                         }}
-                                        className={`w-full inline-flex items-center justify-center gap-1.5 text-[10.5px] sm:text-[11px] font-bold px-3 py-2 rounded-xl border transition-all cursor-pointer ${
-                                          isSelected
-                                            ? "bg-[#200B3B] text-white border-[#200B3B] ring-2 ring-[#E91E63]/40 shadow-sm"
-                                            : "bg-white text-[#200B3B] border-purple-200 hover:bg-purple-50 hover:border-purple-300 shadow-2xs"
-                                        }`}
-                                        title={`Select route: ${rt.from} → ${rt.to}`}
+                                        className={`w-full inline-flex items-center justify-center gap-1.5 text-[10.5px] sm:text-[11px] font-bold px-3 py-2 rounded-xl border transition-all cursor-pointer ${isSelected
+                                          ? "bg-[#200B3B] text-white border-[#200B3B] ring-2 ring-[#E91E63]/40 shadow-sm"
+                                          : "bg-white text-[#200B3B] border-purple-200 hover:bg-purple-50 hover:border-purple-300 shadow-2xs"
+                                          }`}
+                                        title={`Select route: ${routeTitleText}`}
                                       >
                                         <MapPin size={11} className={`flex-shrink-0 ${isSelected ? "text-[#FF4FA3]" : "text-[#E91E63]"}`} />
                                         <span className="whitespace-nowrap truncate">
-                                          {rt.from} <span className={`font-black ${isSelected ? "text-[#FF4FA3]" : "text-[#E91E63]"}`}>➔</span> {rt.to}
+                                          {rt.from}{" "}
+                                          <span className={`font-black ${isSelected ? "text-[#FF4FA3]" : "text-[#E91E63]"}`}>➔</span>{" "}
+                                          {rt.to}
+                                          {isRoundTrip && (
+                                            <>
+                                              {" "}
+                                              <span className={`font-black ${isSelected ? "text-[#FF4FA3]" : "text-[#E91E63]"}`}>➔</span>{" "}
+                                              {rt.from}
+                                            </>
+                                          )}
                                         </span>
                                         {isSelected && (
                                           <span className="flex-shrink-0 font-black text-[#FF4FA3] ml-0.5">✓</span>
@@ -2146,11 +2258,11 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                             {serviceMode === "regular-route"
                               ? "per person"
                               : vehicle.tripType?.toLowerCase() === "private"
-                              ? "per day"
-                              : vehicle.tripType?.toLowerCase().includes("round") ||
-                                vehicle.tripType?.toLowerCase().includes("two")
-                              ? "round trip"
-                              : "per trip"}
+                                ? "per day"
+                                : vehicle.tripType?.toLowerCase().includes("round") ||
+                                  vehicle.tripType?.toLowerCase().includes("two")
+                                  ? "round trip"
+                                  : "per trip"}
                           </span>
 
                           {/* BOOK NOW Button */}
@@ -2175,13 +2287,13 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                           {/* Short Note: Admin seat assignment verification (only for Regular Route, hidden in Vehicle Rental & Private) */}
                           {serviceMode === "regular-route" &&
                             vehicle.tripType?.toLowerCase() !== "private" && (
-                            <div className="mt-2.5 p-1.5 px-2 rounded-xl bg-purple-50/80 border border-purple-100 text-[8px] text-[#3B145C] leading-snug text-left flex items-start gap-1">
-                              <Info size={9.5} className="text-[#8B2CFF] flex-shrink-0 mt-0.5" />
-                              <span>
-                                Admin will assign seats after verification or contact for seat number verification after successful booking.
-                              </span>
-                            </div>
-                          )}
+                              <div className="mt-2.5 p-1.5 px-2 rounded-xl bg-purple-50/80 border border-purple-100 text-[8px] text-[#3B145C] leading-snug text-left flex items-start gap-1">
+                                <Info size={9.5} className="text-[#8B2CFF] flex-shrink-0 mt-0.5" />
+                                <span>
+                                  Admin will assign seats after verification or contact for seat number verification after successful booking.
+                                </span>
+                              </div>
+                            )}
                         </div>
                       </div>
                     </div>
@@ -2209,8 +2321,8 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                         disabled={currentPage === 1}
                         aria-label="Previous Page"
                         className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${currentPage === 1
-                            ? "text-gray-300 cursor-not-allowed bg-gray-50"
-                            : "text-gray-600 bg-gray-100 hover:bg-pink-50 hover:text-[#E91E63] cursor-pointer active:scale-95"
+                          ? "text-gray-300 cursor-not-allowed bg-gray-50"
+                          : "text-gray-600 bg-gray-100 hover:bg-pink-50 hover:text-[#E91E63] cursor-pointer active:scale-95"
                           }`}
                       >
                         <ChevronLeft size={14} />
@@ -2226,8 +2338,8 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                           type="button"
                           onClick={() => handlePageChange(pageNum)}
                           className={`w-8 h-8 rounded-lg text-xs font-bold transition-all cursor-pointer ${currentPage === pageNum
-                              ? "bg-[#2D1347] text-white shadow-xs"
-                              : "text-gray-600 bg-gray-100 hover:bg-pink-50 hover:text-[#E91E63]"
+                            ? "bg-[#2D1347] text-white shadow-xs"
+                            : "text-gray-600 bg-gray-100 hover:bg-pink-50 hover:text-[#E91E63]"
                             }`}
                         >
                           {pageNum}
@@ -2242,8 +2354,8 @@ const VehicleRentalDetailContent: React.FC<VehicleRentalDetailContentProps> = ({
                         disabled={currentPage === totalPages}
                         aria-label="Next Page"
                         className={`px-3 py-2 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${currentPage === totalPages
-                            ? "text-gray-300 cursor-not-allowed bg-gray-50"
-                            : "text-gray-600 bg-gray-100 hover:bg-pink-50 hover:text-[#E91E63] cursor-pointer active:scale-95"
+                          ? "text-gray-300 cursor-not-allowed bg-gray-50"
+                          : "text-gray-600 bg-gray-100 hover:bg-pink-50 hover:text-[#E91E63] cursor-pointer active:scale-95"
                           }`}
                       >
                         <span className="hidden sm:inline">Next</span>

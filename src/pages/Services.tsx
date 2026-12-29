@@ -13,7 +13,6 @@ import {
   Wind,
   FileText,
   ArrowRight,
-  MessageCircle,
 } from "lucide-react";
 import BannerSection from "../components/reusable/BannerSection";
 import PreFooter from "../components/reusable/PreFooter";
@@ -105,17 +104,6 @@ const CTASection = () => (
 export default function ServicesPage() {
   const heroImages = usePageBackgrounds(["services", "service"], DEFAULT_HERO_IMAGE);
 
-  const handleFloatingWhatsApp = () => {
-    const msg = encodeURIComponent(
-      "Hello Trip Himalaya! I would like to inquire about your travel services."
-    );
-    window.open(
-      `https://wa.me/9779851420882?text=${msg}`,
-      "_blank",
-      "noopener,noreferrer"
-    );
-  };
-
   return (
     <div className="flex min-h-screen flex-col bg-gray-50/50 font-sans">
       <SEO {...pagesSEO.services} />
@@ -149,17 +137,6 @@ export default function ServicesPage() {
       </main>
 
       <CTASection />
-
-      {/* Floating WhatsApp Quick Contact */}
-      <div className="fixed bottom-6 right-6 z-50">
-        <button
-          onClick={handleFloatingWhatsApp}
-          aria-label="Contact us on WhatsApp"
-          className="flex items-center justify-center rounded-full bg-[#25D366] hover:bg-emerald-600 p-3.5 text-white shadow-xl transition-all hover:scale-110 cursor-pointer"
-        >
-          <MessageCircle size={28} />
-        </button>
-      </div>
     </div>
   );
 }

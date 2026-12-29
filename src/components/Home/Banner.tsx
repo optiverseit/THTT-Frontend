@@ -155,7 +155,7 @@ const Banner: React.FC = () => {
   };
 
   return (
-    <section className="relative min-h-[540px] md:min-h-[640px] flex flex-col overflow-hidden bg-[#2D1347]">
+    <section className="relative min-h-[540px] md:min-h-[630px] flex flex-col overflow-hidden bg-[#2D1347]">
       {/* Background */}
       <HeroBackgroundSlider
         images={heroImages}
@@ -166,34 +166,34 @@ const Banner: React.FC = () => {
       />
 
       {/* Hero content */}
-      <div className="relative z-10 flex flex-1 items-center justify-center pt-16 sm:pt-20 md:pt-24 pb-16 md:pb-20 px-4 sm:px-6 lg:px-10">
-        <div className="w-full max-w-6xl flex flex-col md:flex-row items-center justify-between gap-8 lg:gap-12">
+      <div className="relative z-10 flex flex-1 items-center justify-center pt-16 sm:pt-20 md:pt-24 pb-14 sm:pb-16 md:pb-20 px-3.5 sm:px-6 lg:px-10">
+        <div className="w-full max-w-[1400px] flex flex-col md:flex-row items-center justify-between gap-6 lg:gap-10">
 
           {/* Left text — desktop only */}
-          <div className="hidden md:flex flex-col justify-center max-w-2xl text-white -mt-20 md:-mt-32 lg:-mt-36">
+          <div className="hidden md:flex flex-col justify-center max-w-xl lg:max-w-2xl xl:max-w-3xl text-white -mt-6 md:-mt-10 lg:-mt-14">
             <span className="hidden text-xs sm:text-sm font-black tracking-widest uppercase text-pink-400 mb-2">
               Trip Himalaya Tours &amp; Travels • Airport, Kathmandu
             </span>
-            <h1 className="text-4xl lg:text-5xl xl:text-6xl font-black leading-[1.15] tracking-tight">
+            <h1 className="text-3xl lg:text-[48px] xl:text-[60px] font-black leading-[1.15] tracking-tight">
               Your Complete Travel Solution In Nepal
             </h1>
-            <p className="mt-4 text-lg md:text-xl font-medium text-gray-200">
+            <p className="mt-3 lg:mt-4 text-lg lg:text-xl xl:text-2xl font-medium text-gray-200">
               Your Journey, Our Expertise.
             </p>
             <button
               id="home-send-inquiry-btn"
               onClick={() => navigate("/contact")}
-              className="mt-7 w-fit px-8 py-3.5 border border-white/40 bg-white/10 backdrop-blur-md hover:bg-white hover:text-[#2D1347] rounded-xl cursor-pointer transition-all duration-200 shadow-lg group"
+              className="mt-6 lg:mt-7 w-fit px-7 lg:px-9 py-3.5 lg:py-4 border border-pink-400/50 bg-[#E91E63] hover:bg-[#FF4FA3] text-white rounded-xl cursor-pointer transition-all duration-200 shadow-lg shadow-pink-900/30 group active:scale-95"
             >
-              <span className="flex items-center gap-2.5 font-bold text-sm">
+              <span className="flex items-center gap-2.5 font-bold text-sm lg:text-base">
                 <span>SEND INQUIRY</span>
-                <ChevronRight size={16} className="text-pink-400 group-hover:translate-x-1 transition-transform" />
+                <ChevronRight size={18} strokeWidth={3} className="text-[#2D1347] group-hover:translate-x-1 transition-transform" />
               </span>
             </button>
           </div>
 
           {/* ─── Search Card ─────────────────────────────────────────────── */}
-          <div className="w-full md:w-[420px] lg:w-[440px] xl:w-[455px] p-5 sm:p-6 rounded-3xl backdrop-blur-xl bg-white/10 border border-white/20 shadow-2xl">
+          <div className="w-full md:w-[360px] lg:w-[435px] xl:w-[475px] p-4 sm:p-6 md:p-7 rounded-3xl backdrop-blur-xl bg-white/10 border border-white/20 shadow-2xl">
 
             {/* Mobile heading with proper H1 for Google Smartphone crawlers */}
             <div className="md:hidden text-white mb-4">
@@ -206,11 +206,11 @@ const Banner: React.FC = () => {
               <p className="mt-1 text-xs text-gray-200">Your Journey, Our Expertise • Airport, Kathmandu</p>
             </div>
 
-            <h2 className="text-base sm:text-lg font-extrabold flex items-center gap-2 text-white">
-              <Navigation size={17} className="text-pink-400" />
+            <h2 className="text-xl sm:text-2xl font-extrabold flex items-center gap-2 text-white">
+              <Navigation size={20} className="text-pink-400" />
               Plan Your Journey
             </h2>
-            <p className="text-[11px] font-bold text-gray-300 mt-1 mb-4 uppercase tracking-wider">
+            <p className="text-[13px] font-bold text-gray-300 mt-1 mb-4 uppercase tracking-wider">
               Search Tours, Treks, Hotels, Visa &amp; More
             </p>
 
@@ -218,11 +218,11 @@ const Banner: React.FC = () => {
             <div ref={containerRef} className="relative">
 
               {/* Input row */}
-              <div className="flex items-center gap-2 border border-white/30 p-3 sm:p-3.5 rounded-xl bg-white/20 text-white text-xs sm:text-sm font-bold focus-within:border-pink-400 focus-within:bg-white/25 transition-all duration-200">
+              <div className="flex items-center gap-2.5 border border-white/30 p-3.5 sm:p-4 rounded-xl bg-white/20 text-white text-sm sm:text-base font-bold focus-within:border-pink-400 focus-within:bg-white/25 transition-all duration-200">
                 {loading ? (
-                  <Loader2 size={14} className="text-pink-400 flex-shrink-0 animate-spin" />
+                  <Loader2 size={16} className="text-pink-400 flex-shrink-0 animate-spin" />
                 ) : (
-                  <Search size={14} className="text-pink-400 flex-shrink-0" />
+                  <Search size={16} className="text-pink-400 flex-shrink-0" />
                 )}
                 <input
                   ref={inputRef}
@@ -230,7 +230,7 @@ const Banner: React.FC = () => {
                   type="text"
                   value={query}
                   placeholder="Search Everest, Visa, Hotels, Bali..."
-                  className="bg-transparent outline-none w-full placeholder-gray-300 text-white text-xs sm:text-sm font-medium"
+                  className="bg-transparent outline-none w-full placeholder-gray-300 text-white text-sm sm:text-base font-medium"
                   onChange={(e) => setQuery(e.target.value)}
                   onKeyDown={handleKeyDown}
                   onFocus={() => {
@@ -321,24 +321,24 @@ const Banner: React.FC = () => {
               type="button"
               id="home-search-btn"
               onClick={handleSearchSubmit}
-              className="w-full mt-3.5 bg-pink-500 text-white p-3 sm:p-3.5 rounded-xl hover:bg-pink-600 active:scale-[0.98] flex items-center justify-center gap-2 font-bold text-xs sm:text-sm tracking-wider shadow-lg transition-all cursor-pointer"
+              className="w-full mt-4 bg-pink-500 text-white p-3.5 sm:p-4 rounded-xl hover:bg-pink-600 active:scale-[0.98] flex items-center justify-center gap-2 font-bold text-sm sm:text-base tracking-wider shadow-lg transition-all cursor-pointer"
             >
               SEARCH
-              <ArrowRight size={13} />
+              <ArrowRight size={15} />
             </button>
 
             {/* Quick search */}
-            <p className="mt-4 sm:mt-5 text-[10px] sm:text-[11px] font-bold text-gray-300 flex items-center gap-1.5 uppercase tracking-widest">
-              <TrendingUp size={12} />
+            <p className="mt-5 text-xs sm:text-[13px] font-bold text-gray-300 flex items-center gap-1.5 uppercase tracking-widest">
+              <TrendingUp size={14} />
               Quick Search
             </p>
-            <div className="flex flex-wrap gap-2 mt-2">
+            <div className="flex flex-wrap gap-2 mt-2.5">
               {QUICK_SEARCHES.map((q) => (
                 <button
                   key={q}
                   type="button"
                   onClick={() => handleQuickSearch(q)}
-                  className="px-3 py-1.5 rounded-lg backdrop-blur-xl bg-white/20 text-[10px] sm:text-[11px] font-bold text-gray-200 hover:bg-white/30 hover:text-white transition-all cursor-pointer active:scale-95"
+                  className="px-3.5 py-1.5 rounded-lg backdrop-blur-xl bg-white/20 text-xs sm:text-[13px] font-bold text-gray-200 hover:bg-white/30 hover:text-white transition-all cursor-pointer active:scale-95"
                 >
                   {q}
                 </button>

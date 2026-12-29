@@ -206,6 +206,9 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
 
   const isActive = (path: string) => {
     if (path === "/" && location.pathname === "/") return true;
+    if (path === "/service") {
+      return location.pathname === "/service" || location.pathname === "/services";
+    }
     if (path !== "/" && location.pathname.startsWith(path)) return true;
     return false;
   };
@@ -225,7 +228,7 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
   return (
     <nav className="w-full bg-gradient-to-r from-[#2D1347] via-[#3B145C] to-[#2D1347] border-b border-white/10 text-white relative z-20">
       <div className="w-full pl-3 pr-2 sm:pr-4 lg:px-10">
-        <div className="h-[48px] sm:h-[52px] flex items-center justify-between pl-[114px] sm:pl-[155px] md:pl-[168px] lg:pl-[178px]">
+        <div className="h-[52px] sm:h-[58px] flex items-center justify-between pl-[104px] min-[380px]:pl-[114px] sm:pl-[170px] md:pl-[182px] lg:pl-[194px]">
 
           {/* Mobile view brand — placeholder to maintain justify-between spacing */}
           <div className="md:hidden flex items-center">
@@ -233,28 +236,29 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
           </div>
 
           {/* Desktop Centered Navigation: Links & Actions */}
-          <div className="hidden lg:flex items-center justify-center gap-6 xl:gap-8 2xl:gap-10 flex-1 font-semibold text-[13px] xl:text-[13.5px] tracking-normal px-2">
+          <div className="hidden lg:flex items-center justify-center gap-1.5 xl:gap-4 2xl:gap-7 flex-1 font-semibold text-[13.5px] xl:text-[15px] 2xl:text-[16px] tracking-normal px-1 xl:px-2">
             {navLinks.map((item) => (
               <Link
                 key={item.name}
                 to={item.path}
-                className={`transition-colors whitespace-nowrap py-0.5 ${isActive(item.path)
-                  ? "text-[#FF4FA3] font-bold"
-                  : "text-white/90 hover:text-[#FF4FA3]"
-                  }`}
+                className={`relative transition-all duration-200 whitespace-nowrap px-2.5 xl:px-3.5 py-1.5 rounded-xl active:scale-95 ${
+                  isActive(item.path)
+                    ? "bg-white text-[#2D1347] font-bold shadow-md"
+                    : "text-white/90 hover:text-[#FF4FA3] hover:bg-white/10"
+                }`}
               >
                 {item.name}
               </Link>
             ))}
 
             {/* Action Buttons: Get Quote & User Profile / Login */}
-            <div className="flex items-center gap-3.5 xl:gap-4 flex-shrink-0">
+            <div className="flex items-center gap-2 xl:gap-4 2xl:gap-5 flex-shrink-0 pl-1">
               {/* Get Quote Pill */}
               <button
                 onClick={handleGetQuote}
-                className="bg-gradient-to-r from-[#FF4FA3] to-[#8B2CFF] hover:brightness-110 active:scale-95 text-white font-semibold text-[11px] sm:text-[11.5px] rounded-full px-3.5 sm:px-4 py-1.5 sm:py-2 flex items-center gap-1.5 shadow-md shadow-pink-900/25 transition-all cursor-pointer whitespace-nowrap"
+                className="bg-gradient-to-r from-[#FF4FA3] to-[#8B2CFF] hover:brightness-110 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-pink-500/30 active:scale-95 text-white font-semibold text-[12.5px] xl:text-[14px] rounded-full px-3.5 xl:px-5 py-1.5 xl:py-2 flex items-center gap-1.5 shadow-md shadow-pink-900/25 transition-all duration-200 cursor-pointer whitespace-nowrap"
               >
-                <MessageCircle size={13.5} />
+                <MessageCircle size={14} />
                 <span>Get Quote</span>
               </button>
 
@@ -270,9 +274,9 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
                 <button
                   id="nav-login-btn-desktop"
                   onClick={() => navigate("/login")}
-                  className="bg-white/10 hover:bg-white/20 border border-white/25 active:scale-95 text-white font-medium text-[11px] sm:text-[11.5px] rounded-full px-3 sm:px-3.5 py-1.5 sm:py-2 flex items-center gap-1.5 transition-all cursor-pointer whitespace-nowrap shadow-sm"
+                  className="bg-white/10 hover:bg-white/20 hover:border-[#FF4FA3]/60 hover:-translate-y-0.5 hover:shadow-md border border-white/25 active:scale-95 text-white font-medium text-[12.5px] xl:text-[14px] rounded-full px-3.5 xl:px-4.5 py-1.5 xl:py-2 flex items-center gap-1.5 transition-all duration-200 cursor-pointer whitespace-nowrap shadow-sm"
                 >
-                  <LogIn size={13.5} />
+                  <LogIn size={14} />
                   <span>Login</span>
                 </button>
               )}
@@ -311,24 +315,24 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
           </div>
 
           {/* Mobile Action buttons & Hamburger toggle */}
-          <div ref={mobileWhatsappRef} className="md:hidden flex items-center gap-1.5 relative">
+          <div ref={mobileWhatsappRef} className="md:hidden flex items-center gap-1 min-[380px]:gap-1.5 relative">
             <button
               type="button"
               onClick={() => setMobileWhatsappOpen((prev) => !prev)}
               aria-expanded={mobileWhatsappOpen}
               aria-label="Open WhatsApp team selector"
-              className="bg-white/10 hover:bg-white/20 border border-emerald-400/40 text-white text-[10px] font-bold rounded-full px-2.5 py-1 flex items-center gap-1 shadow-sm transition-colors cursor-pointer"
+              className="bg-white/10 hover:bg-white/20 border border-emerald-400/40 text-white text-[9.5px] min-[380px]:text-[10px] font-bold rounded-full px-2 min-[380px]:px-2.5 py-1 flex items-center gap-1 shadow-sm transition-colors cursor-pointer whitespace-nowrap"
             >
-              <WhatsAppIcon size={12} className="text-[#25D366]" />
+              <WhatsAppIcon size={11} className="text-[#25D366] flex-shrink-0" />
               <span>WhatsApp</span>
               <ChevronDown
-                size={10}
+                size={9}
                 className={`transition-transform duration-200 ${mobileWhatsappOpen ? "rotate-180" : ""}`}
               />
             </button>
 
             {mobileWhatsappOpen && (
-              <div className="absolute right-0 top-full mt-2 w-[270px] max-w-[calc(100vw-8.5rem)] bg-white text-gray-800 rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden">
+              <div className="absolute right-0 top-full mt-2 w-[calc(100vw-1.5rem)] max-w-[290px] min-[400px]:w-[270px] min-[400px]:max-w-[calc(100vw-8.5rem)] bg-white text-gray-800 rounded-2xl shadow-2xl border border-gray-100 z-50 overflow-hidden">
                 <div className="px-3 py-2 border-b border-gray-100 bg-gradient-to-r from-emerald-50/70 via-green-50/30 to-white sticky top-0 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-1.5 min-w-0">
                     <WhatsAppIcon size={13} className="text-[#25D366] flex-shrink-0" />
@@ -382,7 +386,7 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
 
             <button
               onClick={handleGetQuote}
-              className="bg-gradient-to-r from-[#FF4FA3] to-[#8B2CFF] text-white text-[10px] font-bold rounded-full px-2.5 py-1 flex items-center gap-1 shadow-sm"
+              className="bg-gradient-to-r from-[#FF4FA3] to-[#8B2CFF] text-white text-[9.5px] min-[380px]:text-[10px] font-bold rounded-full px-2 min-[380px]:px-2.5 py-1 flex items-center gap-1 shadow-sm whitespace-nowrap"
             >
               <MessageCircle size={11} />
               <span>Quote</span>
@@ -516,7 +520,7 @@ const NavBar: React.FC<NavBarProps> = ({ onOpenInquiry }) => {
             <a href="https://www.instagram.com/triphimalayatt" target="_blank" rel="noreferrer" aria-label="Instagram" className="hover:text-pink-400">
               <Instagram size={16} />
             </a>
-            <a href="https://www.tiktok.com/@trip.himalaya" target="_blank" rel="noreferrer" aria-label="TikTok" className="hover:text-white">
+            <a href="https://www.tiktok.com/@triphimalaya" target="_blank" rel="noreferrer" aria-label="TikTok" className="hover:text-white">
               <TikTokIcon size={16} />
             </a>
             <a href="https://www.youtube.com/@triphimalaya" target="_blank" rel="noreferrer" aria-label="YouTube" className="hover:text-red-500">

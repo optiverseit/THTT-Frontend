@@ -475,7 +475,7 @@ export const VisaCountryDetailView: React.FC<VisaCountryDetailViewProps> = ({
         await copyToClipboard(currentUrl);
         setIsCopied(true);
         setTimeout(() => setIsCopied(false), 2000);
-        openSharePopup("https://www.tiktok.com/@trip.himalaya", "TikTok");
+        openSharePopup("https://www.tiktok.com/@triphimalaya", "TikTok");
       },
       bg: "#000000",
       svg: (

@@ -170,7 +170,7 @@ const Banner: React.FC = () => {
         <div className="w-full max-w-[1400px] flex flex-col md:flex-row items-center justify-between gap-6 lg:gap-10">
 
           {/* Left text — desktop only */}
-          <div className="hidden md:flex flex-col justify-center max-w-xl lg:max-w-2xl xl:max-w-3xl text-white -mt-6 md:-mt-10 lg:-mt-14">
+          <div className="hidden md:flex flex-col justify-center max-w-xl lg:max-w-2xl xl:max-w-3xl text-white -mt-6 md:-mt-10 lg:-mt-14 md:pl-4 lg:pl-8 xl:pl-10">
             <span className="hidden text-xs sm:text-sm font-black tracking-widest uppercase text-pink-400 mb-2">
               Trip Himalaya Tours &amp; Travels • Airport, Kathmandu
             </span>

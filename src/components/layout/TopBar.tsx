@@ -334,10 +334,10 @@ const TopBar: React.FC<TopBarProps> = () => {
   return (
     <div className="w-full bg-white border-b border-gray-100/80 relative z-30">
       <div className="w-full pl-3 pr-2 sm:pr-4 lg:px-10">
-        <div className="h-[30px] sm:h-[32px] flex items-center justify-end">
+        <div className="h-[34px] sm:h-[36px] flex items-center justify-end">
 
           {/* All contact, social, and currency controls — right-aligned */}
-          <div className="flex items-center gap-2 sm:gap-3.5 lg:gap-4 text-[10px] sm:text-[11px] font-medium text-[#2D1347]">
+          <div className="flex items-center gap-2 sm:gap-3.5 lg:gap-4 text-[11.5px] sm:text-[13.5px] font-medium text-[#2D1347]">
 
             {/* ── Email Link ── */}
             <a
@@ -465,7 +465,7 @@ const TopBar: React.FC<TopBarProps> = () => {
                 <Instagram size={12.5} />
               </a>
               <a
-                href="https://www.tiktok.com/@trip.himalaya"
+                href="https://www.tiktok.com/@triphimalaya"
                 target="_blank"
                 rel="noreferrer"
                 aria-label="TikTok"

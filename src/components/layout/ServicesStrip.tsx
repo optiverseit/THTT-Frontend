@@ -1,5 +1,5 @@
 import React, { useRef } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
 import {
   Plane,
   Map,
@@ -40,6 +40,7 @@ const servicesList: ServiceItem[] = [
 
 const ServicesStrip: React.FC = () => {
   const scrollRef = useRef<HTMLDivElement>(null);
+  const location = useLocation();
 
   const scroll = (direction: "left" | "right") => {
     if (scrollRef.current) {
@@ -54,21 +55,20 @@ const ServicesStrip: React.FC = () => {
   return (
     <div className="w-full">
       {/* Container aligned right beside the logo curve on desktop, and full-width below logo on mobile */}
-      <div className="px-2.5 sm:px-0 sm:pl-[150px] md:pl-[162px] lg:pl-[172px] w-full pr-2.5 sm:pr-4 lg:pr-10">
-        {/* Light-dark transparent frosted glass bar */}
+      <div className="px-2.5 sm:px-0 sm:pl-[174px] md:pl-[186px] lg:pl-[200px] w-full pr-2.5 sm:pr-4 lg:pr-10">
+        {/* Sleek dark-plum frosted strip with brand pink/violet accents */}
         <div
-          style={{ backgroundColor: "rgba(0, 0, 0, 0.35)" }}
-          className="relative flex items-center w-full bg-black/40 backdrop-blur-xl border border-white/20 rounded-full shadow-2xl overflow-hidden p-0.5 sm:p-1"
+          className="relative flex items-center w-full bg-[#1B0930]/85 backdrop-blur-xl border border-white/20 rounded-full shadow-[0_8px_30px_rgba(27,9,48,0.45)] overflow-hidden p-1"
         >
-          
+
           {/* Left Arrow Button */}
           <button
             type="button"
             onClick={() => scroll("left")}
             aria-label="Scroll services left"
-            className="flex-shrink-0 w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full bg-white/10 hover:bg-[#FF4FA3] text-white flex items-center justify-center transition-all cursor-pointer z-10 mr-1 border border-white/15"
+            className="flex-shrink-0 w-7 h-7 rounded-full bg-white/15 hover:bg-gradient-to-r hover:from-[#FF4FA3] hover:to-[#8B2CFF] text-white flex items-center justify-center transition-all cursor-pointer z-10 mr-1.5 border border-white/25 hover:border-transparent shadow-sm"
           >
-            <ChevronLeft size={13} />
+            <ChevronLeft size={14} />
           </button>
 
           {/* Scrollable Services List — flex-1 fills remaining space */}
@@ -79,14 +79,24 @@ const ServicesStrip: React.FC = () => {
           >
             {servicesList.map((item) => {
               const Icon = item.icon;
+              const isActive = location.pathname === item.slug;
               return (
                 <Link
                   key={item.id}
                   to={item.slug}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-white/15 bg-white/10 hover:bg-white hover:text-[#2D1347] text-white transition-all duration-200 flex-shrink-0 group cursor-pointer shadow-sm"
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full border transition-all duration-200 flex-shrink-0 group cursor-pointer ${
+                    isActive
+                      ? "bg-gradient-to-r from-[#FF4FA3] to-[#8B2CFF] border-transparent text-white shadow-md shadow-pink-900/30"
+                      : "border-white/20 bg-white/10 hover:bg-gradient-to-r hover:from-[#FF4FA3] hover:to-[#8B2CFF] hover:border-transparent text-white/95 hover:text-white shadow-xs"
+                  }`}
                 >
-                  <Icon size={11} className="text-white/90 group-hover:text-[#2D1347] transition-colors flex-shrink-0" />
-                  <span className="text-[9px] sm:text-[9.5px] font-bold tracking-wider uppercase whitespace-nowrap">
+                  <Icon
+                    size={12.5}
+                    className={`transition-colors flex-shrink-0 ${
+                      isActive ? "text-white" : "text-[#FF4FA3] group-hover:text-white"
+                    }`}
+                  />
+                  <span className="text-[10.5px] sm:text-[11px] font-bold tracking-wider uppercase whitespace-nowrap">
                     {item.name}
                   </span>
                 </Link>
@@ -99,9 +109,9 @@ const ServicesStrip: React.FC = () => {
             type="button"
             onClick={() => scroll("right")}
             aria-label="Scroll services right"
-            className="flex-shrink-0 w-6 h-6 sm:w-6.5 sm:h-6.5 rounded-full bg-white/10 hover:bg-[#FF4FA3] text-white flex items-center justify-center transition-all cursor-pointer z-10 ml-1 border border-white/15"
+            className="flex-shrink-0 w-7 h-7 rounded-full bg-white/15 hover:bg-gradient-to-r hover:from-[#FF4FA3] hover:to-[#8B2CFF] text-white flex items-center justify-center transition-all cursor-pointer z-10 ml-1.5 border border-white/25 hover:border-transparent shadow-sm"
           >
-            <ChevronRight size={13} />
+            <ChevronRight size={14} />
           </button>
 
         </div>

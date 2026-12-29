@@ -2737,7 +2737,7 @@ const ServiceDetail: React.FC = () => {
             ) : isVehicleRental ? (
               <VehicleRentalDetailContent
                 serviceMode={vehicleServiceTab}
-                filter={appliedVehicleFilter}
+                filter={appliedVehicleFilter ?? { tripType: vehicleTripType }}
                 onClearFilter={() => {
                   setAppliedVehicleFilter(null);
                   setVehicleFrom("");

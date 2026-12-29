@@ -209,7 +209,7 @@ export function shareToPlatform(
 
     case "tiktok": {
       copyToClipboard(directUrl);
-      openSharePopup("https://www.tiktok.com/@trip.himalaya", "Share on TikTok");
+      openSharePopup("https://www.tiktok.com/@triphimalaya", "Share on TikTok");
       break;
     }
 
